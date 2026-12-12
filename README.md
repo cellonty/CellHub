@@ -177,6 +177,13 @@ auto restore off: after the game closes the map stays installed ("Custom map act
 auto restore on: after the game closes the original returns ("Original files intact")
 ```
 
+## 1.2.2 changes
+
+- Fixed a false "CellHub is already running" on startup: the instance lock kept only a PID, and
+  Windows reuses PIDs, so an unrelated process could appear to own it. The lock now stores the
+  process start time and is honoured only for a live CellHub/python process with the same start
+  time; anything else is treated as stale and removed.
+
 ## 1.2.1 changes
 
 - Fixed shared download state: with two downloads at once, a map could be saved into another
