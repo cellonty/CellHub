@@ -7,7 +7,7 @@ import os
 import shutil
 from pathlib import Path
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.1"
 SCHEMA_VERSION = 3
 
 logger = logging.getLogger(__name__)
@@ -155,6 +155,12 @@ def migrate(app_data: Path, settings_path: Path) -> list[str]:
         merged.update(stored)
         save_settings(settings_path, merged)
         actions.append(f"migrated settings from schema {version} to {SCHEMA_VERSION}")
+    elif stored.get("app_version") != APP_VERSION:
+        # метаданные обновляем, чтобы по settings.json было видно реальную версию
+        refreshed = dict(stored)
+        refresh_settings = save_settings(settings_path, refreshed)
+        if refresh_settings:
+            actions.append(f"recorded app version {APP_VERSION}")
 
     return actions
 

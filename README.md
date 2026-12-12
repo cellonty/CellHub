@@ -177,6 +177,16 @@ auto restore off: after the game closes the map stays installed ("Custom map act
 auto restore on: after the game closes the original returns ("Original files intact")
 ```
 
+## 1.2.1 changes
+
+- Fixed shared download state: with two downloads at once, a map could be saved into another
+  map's folder. Info and target folder are now passed locally.
+- A single rate-limited page no longer truncates the catalog: bakkesplugins went from 202 to 366
+  maps (427 unique maps in total with Lethamyr).
+- Cancelled downloads reset their card instead of staying stuck at "Downloading…".
+- Library index is rebuilt once per batch restore instead of after every map.
+- Removed four unused imports.
+
 ## 1.2.0 changes
 
 - Fixed a bug where pressing **Play** restored every slot: the watcher checked the process 1.5 s
