@@ -161,13 +161,13 @@ class MapFileManager:
     def map_dir(self, item_id: str) -> Path:
         return self.maps_dir / str(item_id)
 
-    def save_map_info(self, item_id: str, info: dict) -> bool:
+    def save_map_info(self, item_id: str, info: dict, rebuild: bool = True) -> bool:
         from modules.storage import write_json
 
         directory = self.map_dir(item_id)
         directory.mkdir(parents=True, exist_ok=True)
         saved = write_json(directory / "info.json", info)
-        if saved:
+        if saved and rebuild:
             self.rebuild_index()
         return saved
 
@@ -271,7 +271,9 @@ class MapFileManager:
             if slot is None:
                 continue
             info["last_slot"] = slot
-            self.save_map_info(str(info.get("id")), info)
+            self.save_map_info(str(info.get("id")), info, rebuild=False)
+        if restored:
+            self.rebuild_index()
         return restored
 
     def active_slot_of(self, item_id: str) -> str | None:

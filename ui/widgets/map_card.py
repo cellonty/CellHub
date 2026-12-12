@@ -256,7 +256,7 @@ class MapCard(QFrame):
             if primary is not None:
                 primary.setEnabled(False)
                 primary.setText(tr("card.in_library"))
-        elif status in ("error", "restored"):
+        elif status in ("error", "restored", "cancelled"):
             self.progress_bar.hide()
             if primary is not None:
                 primary.setEnabled(True)

@@ -70,16 +70,24 @@ class BakkesPluginsSource:
         return await self._collect(url, limit)
 
     async def fetch_catalog(
-        self, limit: int = 600, max_pages: int = 30, progress_callback=None
+        self, limit: int = 600, max_pages: int = 40, progress_callback=None
     ) -> list[dict]:
         results: list[dict] = []
         seen: set[str] = set()
+        empty_streak = 0
         for page in range(1, max_pages + 1):
             url = f"{SITE}/maps" if page == 1 else f"{SITE}/maps?page={page}"
             batch = await self._collect(url, 16)
             fresh = [item for item in batch if item["id"] not in seen]
             if not fresh:
-                break
+                # одна неудачная страница (429) не должна обрывать весь каталог:
+                # пробуем ещё раз с паузой, сдаёмся только после нескольких пустых подряд
+                empty_streak += 1
+                if empty_streak >= 3:
+                    break
+                await asyncio.sleep(2.0 * empty_streak)
+                continue
+            empty_streak = 0
             for item in fresh:
                 seen.add(item["id"])
                 results.append(item)

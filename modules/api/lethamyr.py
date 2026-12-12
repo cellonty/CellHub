@@ -66,11 +66,17 @@ class LethamyrSource:
     ) -> list[dict]:
         results: list[dict] = []
         seen: set[str] = set()
+        empty_streak = 0
         for page in range(1, max_pages + 1):
             batch = await self.search_maps(page=page, limit=16)
             fresh = [item for item in batch if item["id"] not in seen]
             if not fresh:
-                break
+                empty_streak += 1
+                if empty_streak >= 3:
+                    break
+                await asyncio.sleep(2.0 * empty_streak)
+                continue
+            empty_streak = 0
             for item in fresh:
                 seen.add(item["id"])
                 results.append(item)

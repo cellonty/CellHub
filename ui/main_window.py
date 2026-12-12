@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from pathlib import Path
 
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
 
-from config import COLORS, resource_path
+from config import resource_path
 from i18n import tr
 from ui.animations import fade_in
 from ui.styles import STYLES

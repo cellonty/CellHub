@@ -1,8 +1,7 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import asyncio
 import atexit
-import json
 import logging
 import re
 import shutil
@@ -119,8 +118,6 @@ class AppController(QObject):
         self._query = ""
         self._sort_by = "trending"
         self._pending_query = ""
-        self._last_direct_info: dict | None = None
-        self._last_direct_dir: Path | None = None
         self._details_dialog: MapDetailsDialog | None = None
 
         self.window.workshop_tab.set_preview_lookup(
@@ -352,8 +349,6 @@ class AppController(QObject):
             return
         self.download_manager.set_active(uid)
         self.window.workshop_tab.update_download_state(uid, 0, "queued")
-        self._last_direct_info = None
-        self._last_direct_dir = None
 
         self._refresh_downloads_bar()
 
@@ -371,15 +366,24 @@ class AppController(QObject):
 
             logger.info("Download started: %s (%s)", name, item_id)
             self.worker.progress_signal.emit(uid, "preparing", 0.0)
+            # результат хранится локально: параллельные загрузки не мешают друг другу
             files = None
+            info: dict = {}
+            map_dir = MAPS_DIR / item_id
             try:
-                files, _ = await self._download_direct(map_data, item_id, name, progress, cancelled)
+                files, _, info = await self._download_direct(
+                    map_data, item_id, name, progress, cancelled
+                )
             except Exception as exc:
                 logger.warning("Direct download failed: %s", exc)
 
             if files is None and not cancelled():
                 try:
-                    files, _ = await self._download_by_name(name, progress, cancelled)
+                    files, _, info, found_dir = await self._download_by_name(
+                        name, progress, cancelled
+                    )
+                    if found_dir is not None:
+                        map_dir = found_dir
                 except Exception as exc:
                     logger.warning("Name-match download failed: %s", exc)
 
@@ -398,7 +402,7 @@ class AppController(QObject):
                 )
                 return
 
-            await self._save_downloaded_map(item_id, map_data, name)
+            await self._save_downloaded_map(map_dir, info, map_data, name)
             self.worker.success_signal.emit(uid)
 
         self.worker.submit(download())
@@ -409,15 +413,14 @@ class AppController(QObject):
             async with BakkesPluginsSource() as client:
                 info = await client.get_map_info(item_id)
                 if not info or not info.get("versions"):
-                    return None, tr("error.download_failed", name=name)
+                    return None, tr("error.download_failed", name=name), {}
                 latest = client.latest_version(info)
                 if not latest:
-                    return None, tr("error.download_failed", name=name)
+                    return None, tr("error.download_failed", name=name), {}
                 files = await client.download_map_zip(
                     latest["download_url"], MAPS_DIR / item_id, progress, cancelled
                 )
-                self._last_direct_info = info
-                return files, ""
+                return files, "", info
         if source == "lethamyr":
             async with LethamyrSource() as client:
                 files = await client.download_map(
@@ -427,25 +430,26 @@ class AppController(QObject):
                     cancelled,
                 )
                 try:
-                    self._last_direct_info = await client.get_map_info(item_id)
+                    info = await client.get_map_info(item_id)
                 except Exception:
-                    self._last_direct_info = None
-                return files, ""
-        return None, ""
+                    info = {}
+                return files, "", info or {}
+        return None, "", {}
 
     async def _download_by_name(self, name: str, progress, cancelled):
         for source_class in (BakkesPluginsSource, LethamyrSource):
             if cancelled():
-                return None, ""
+                return None, "", {}, None
             try:
                 async with source_class() as client:
                     found = await client.find_map_by_name(name)
                     if not found:
                         continue
                     found_id = str(found["id"])
+                    info: dict = {}
                     if isinstance(client, BakkesPluginsSource):
-                        info = await client.get_map_info(found_id)
-                        if not info or not info.get("versions"):
+                        info = await client.get_map_info(found_id) or {}
+                        if not info.get("versions"):
                             continue
                         latest = client.latest_version(info)
                         if not latest:
@@ -453,7 +457,6 @@ class AppController(QObject):
                         files = await client.download_map_zip(
                             latest["download_url"], MAPS_DIR / found_id, progress, cancelled
                         )
-                        self._last_direct_info = info
                     else:
                         files = await client.download_map(
                             f"https://lethamyr.com/maps/{found_id}/download",
@@ -462,22 +465,22 @@ class AppController(QObject):
                             cancelled,
                         )
                         try:
-                            self._last_direct_info = await client.get_map_info(found_id)
+                            info = await client.get_map_info(found_id) or {}
                         except Exception:
-                            self._last_direct_info = None
+                            info = {}
                     if files:
-                        self._last_direct_dir = MAPS_DIR / found_id
-                        return files, ""
+                        return files, "", info, MAPS_DIR / found_id
             except Exception as exc:
                 logger.warning("Name match via %s failed: %s", source_class.__name__, exc)
-        return None, ""
+        return None, "", {}, None
 
-    async def _save_downloaded_map(self, item_id: str, map_data: dict, name: str) -> None:
-        direct_dir = self._last_direct_dir
-        map_dir = direct_dir if direct_dir and direct_dir.exists() else MAPS_DIR / item_id
+    async def _save_downloaded_map(
+        self, map_dir: Path, info_data: dict, map_data: dict, name: str
+    ) -> None:
+        map_dir = Path(map_dir)
         map_dir.mkdir(parents=True, exist_ok=True)
 
-        info = dict(self._last_direct_info or {})
+        info = dict(info_data or {})
         info.update(
             {
                 "id": map_dir.name,
@@ -496,8 +499,6 @@ class AppController(QObject):
             except Exception as exc:
                 logger.debug("Preview copy failed: %s", exc)
         self.map_manager.save_map_info(map_dir.name, info)
-        self._last_direct_info = None
-        self._last_direct_dir = None
 
     def _on_details_requested(self, uid: str) -> None:
         map_data = self.window.workshop_tab.get_map(uid) or {}
