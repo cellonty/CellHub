@@ -22,27 +22,51 @@ DEFAULT_SETTINGS = {
 }
 
 
-def process_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
+def _process_identity(pid: int) -> tuple[int, str] | None:
+    """Время старта и имя процесса: PID в Windows переиспользуется."""
     try:
         import psutil
 
-        return psutil.pid_exists(pid)
+        if not psutil.pid_exists(pid):
+            return None
+        process = psutil.Process(pid)
+        return int(process.create_time()), (process.name() or "").lower()
     except Exception:
+        return None
+
+
+def process_alive(pid: int) -> bool:
+    return _process_identity(pid) is not None
+
+
+def _lock_owner_is_running(content: list[str]) -> bool:
+    if not content or not content[0].isdigit():
         return False
+    pid = int(content[0])
+    stored_time = int(content[1]) if len(content) > 1 and content[1].isdigit() else 0
+    identity = _process_identity(pid)
+    if identity is None:
+        return False
+    create_time, name = identity
+    # тот же PID мог достаться другому процессу после перезапуска
+    if stored_time and abs(create_time - stored_time) > 2:
+        return False
+    return "cellhub" in name or "python" in name
 
 
 def acquire_instance_lock(app_data: Path) -> bool:
     lock_path = Path(app_data) / "instance.lock"
     pid = os.getpid()
+    identity = _process_identity(pid)
+    payload = f"{pid} {identity[0] if identity else 0}\n"
     try:
         if lock_path.exists():
             content = lock_path.read_text(encoding="utf-8", errors="ignore").split()
-            other = int(content[0]) if content and content[0].isdigit() else 0
-            if other and other != pid and process_alive(other):
+            owner_pid = int(content[0]) if content and content[0].isdigit() else 0
+            if owner_pid and owner_pid != pid and _lock_owner_is_running(content):
                 return False
-        lock_path.write_text(f"{pid}\n", encoding="utf-8")
+            logger.info("Stale instance lock removed (pid %s)", owner_pid or "?")
+        lock_path.write_text(payload, encoding="utf-8")
         return True
     except OSError as exc:
         logger.warning("Could not write instance lock: %s", exc)
