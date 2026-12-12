@@ -90,7 +90,13 @@ class AsyncWorker(QObject):
             coroutine.close()
         self._pending.clear()
         if self.loop and self.loop.is_running():
-            self.loop.call_soon_threadsafe(self.loop.stop)
+
+            def shutdown() -> None:
+                for task in asyncio.all_tasks(self.loop):
+                    task.cancel()
+                self.loop.stop()
+
+            self.loop.call_soon_threadsafe(shutdown)
 
     def submit(self, coroutine) -> None:
         if self.loop is not None and self.loop.is_running():
@@ -938,7 +944,12 @@ def main() -> None:
     app.aboutToQuit.connect(worker.stop)
     exit_code = app.exec()
     thread.quit()
-    thread.wait(3000)
+    if not thread.wait(3000):
+        # не даём процессу остаться висеть в фоне после закрытия окна
+        logger.warning("Worker thread did not stop in time, terminating")
+        thread.terminate()
+        thread.wait(2000)
+    storage.release_instance_lock(APP_DATA)
     sys.exit(exit_code)
 
 
