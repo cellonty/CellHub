@@ -72,27 +72,39 @@ class LethamyrSource:
         seen: set[str] = set()
         empty_streak = 0
         total_pages = None
-        for page in range(1, max_pages + 1):
+        batch_size = 4
+
+        for window_start in range(1, max_pages + 1, batch_size):
             if cancel_check is not None and cancel_check():
                 break
-            batch = await self.search_maps(page=page, limit=16)
-            if total_pages is None and batch:
-                total_pages = await self._total_pages()
-            fresh = [item for item in batch if item["id"] not in seen]
-            if not fresh:
-                empty_streak += 1
-                if empty_streak >= 3:
-                    break
-                await asyncio.sleep(2.0 * empty_streak)
-                continue
-            empty_streak = 0
-            for item in fresh:
-                seen.add(item["id"])
-                results.append(item)
-            if progress_callback:
-                progress_callback(list(results), page, total_pages or max_pages, None)
-            if len(results) >= limit:
-                break
+            window = list(range(window_start, min(window_start + batch_size, max_pages + 1)))
+            fetched = await asyncio.gather(
+                *(self.search_maps(page=page, limit=16) for page in window),
+                return_exceptions=True,
+            )
+
+            for page, batch in zip(window, fetched):
+                if isinstance(batch, Exception) or not batch:
+                    empty_streak += 1
+                    if empty_streak >= 3:
+                        return results[:limit]
+                    continue
+                if total_pages is None:
+                    total_pages = await self._total_pages()
+                fresh = [item for item in batch if item["id"] not in seen]
+                if not fresh:
+                    empty_streak += 1
+                    if empty_streak >= 3:
+                        return results[:limit]
+                    continue
+                empty_streak = 0
+                for item in fresh:
+                    seen.add(item["id"])
+                    results.append(item)
+                if progress_callback:
+                    progress_callback(list(results), page, total_pages or max_pages, None)
+                if len(results) >= limit:
+                    return results[:limit]
         return results[:limit]
 
     async def _total_pages(self) -> int | None:

@@ -193,6 +193,16 @@ class WorkshopTab(QWidget):
     def total_pages(self) -> int:
         return max(1, math.ceil(len(self._maps) / self._page_size))
 
+    def refresh_previews(self) -> None:
+        if self._preview_lookup is None:
+            return
+        by_uid = {str(item.get("uid")): item for item in self._maps}
+        for uid, card in self._cards.items():
+            map_data = by_uid.get(uid)
+            if map_data is None:
+                continue
+            card.set_preview(self._preview_lookup(map_data))
+
     def get_map(self, uid: str) -> dict | None:
         for map_data in self._maps:
             if str(map_data.get("uid")) == str(uid):

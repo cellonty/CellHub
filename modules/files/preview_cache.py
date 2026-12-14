@@ -76,15 +76,28 @@ class PreviewCache:
             image.thumbnail(THUMB_SIZE, Image.LANCZOS)
             image.save(target, "JPEG", quality=82)
 
-    async def warm(self, urls: list[str], concurrency: int = 6) -> None:
+    async def warm(
+        self, urls: list[str], concurrency: int = 6, on_progress=None, step: int = 16
+    ) -> None:
         pending = [url for url in dict.fromkeys(urls) if url and not self.thumb_path(url).exists()]
         if not pending:
             return
         semaphore = asyncio.Semaphore(concurrency)
+        done = 0
+        lock = asyncio.Lock()
 
         async def worker(session: aiohttp.ClientSession, url: str) -> None:
+            nonlocal done
             async with semaphore:
-                await self.fetch(session, url)
+                result = await self.fetch(session, url)
+            if result is None:
+                return
+            async with lock:
+                done += 1
+                if on_progress is not None and done % step == 0:
+                    on_progress(done, len(pending))
 
         async with aiohttp.ClientSession() as session:
             await asyncio.gather(*(worker(session, url) for url in pending), return_exceptions=True)
+        if on_progress is not None:
+            on_progress(done, len(pending))

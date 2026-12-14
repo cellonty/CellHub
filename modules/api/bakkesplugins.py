@@ -157,6 +157,7 @@ class BakkesPluginsSource:
     def _parse_cards(
         self, soup: BeautifulSoup, results: list[dict], seen: set[str], limit: int
     ) -> None:
+        added = 0
         for anchor in soup.select('a[href*="/rocket-league/maps/"]'):
             href = anchor.get("href") or ""
             match = MAP_PATH_RE.search(href)
@@ -205,7 +206,8 @@ class BakkesPluginsSource:
                     "url": SITE + href,
                 }
             )
-            if len(results) >= limit:
+            added += 1
+            if added >= limit:
                 break
 
     @staticmethod

@@ -66,6 +66,7 @@ class AsyncWorker(QObject):
     transfer_signal = Signal(str, object)
     downloads_changed = Signal(list)
     catalog_progress = Signal(float, int, int)
+    previews_ready = Signal()
     error_signal = Signal(str, str)
     success_signal = Signal(str)
     maps_loaded_signal = Signal(list)
@@ -329,8 +330,9 @@ class AppController(QObject):
             urls = [str(item.get("preview_url") or "") for item in self._catalog]
             missing = any(url and not self.preview_cache.thumb_path(url).exists() for url in urls)
             if missing:
-                await self.preview_cache.warm(urls)
-                self.worker.maps_loaded_signal.emit(list(self._filtered()))
+                await self.preview_cache.warm(
+                    urls, on_progress=lambda done, total: self.worker.previews_ready.emit()
+                )
 
         self.worker.submit(load())
 
@@ -346,7 +348,14 @@ class AppController(QObject):
 
     def _sorted(self, items: list[dict]) -> list[dict]:
         if self._sort_by == "rating":
-            return sorted(items, key=lambda item: float(item.get("rating") or 0), reverse=True)
+            return sorted(
+                items,
+                key=lambda item: (
+                    float(item.get("rating") or 0),
+                    int(item.get("subscriptions") or 0),
+                ),
+                reverse=True,
+            )
         if self._sort_by == "downloads":
             return sorted(
                 items, key=lambda item: int(item.get("subscriptions") or 0), reverse=True
@@ -983,6 +992,7 @@ def main() -> None:
 
     window = MainWindow(settings=settings)
     worker.catalog_progress.connect(window.set_loading_progress)
+    worker.previews_ready.connect(window.workshop_tab.refresh_previews)
     controller = AppController(window, worker, thread)
 
     def apply_language() -> None:

@@ -274,6 +274,10 @@ class MapCard(QFrame):
 
         layout.addWidget(info)
 
+    def set_preview(self, preview_path: Path | None) -> None:
+        self._preview_path = preview_path
+        self._render_preview()
+
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:
             self.open_details.emit(str(self.map_data.get("id") or ""))

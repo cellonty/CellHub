@@ -161,7 +161,8 @@ class SlotManager:
             return False
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(Path(source_file), target)
+            shutil.copyfile(Path(source_file), target)
+            self._hash_cache.clear()
             return True
         except OSError as exc:
             logger.error("Could not write %s: %s", slot, exc)
@@ -174,7 +175,8 @@ class SlotManager:
             return False
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(backup, target)
+            shutil.copyfile(backup, target)
+            self._hash_cache.clear()
             return True
         except OSError as exc:
             logger.error("Could not restore %s: %s", slot, exc)
@@ -278,14 +280,23 @@ class MapFileManager:
         if not files:
             logger.error("No map file in %s", self.map_dir(item_id))
             return False
+
+        info = self.load_map_info(item_id)
+
+        old_slot = info.get("active_slot")
+        if old_slot and old_slot != slot:
+            owner = self.slot_owner(old_slot)
+            if owner is not None and str(owner.get("id")) == str(item_id):
+                self.slots.restore(old_slot)
+
         previous = self.slot_owner(slot)
         if previous is not None and str(previous.get("id")) != str(item_id):
             previous["last_slot"] = slot
             previous.pop("active_slot", None)
             self.save_map_info(str(previous.get("id")), previous, rebuild=False)
+
         if not self.slots.activate(slot, files[0]):
             return False
-        info = self.load_map_info(item_id)
         info["active_slot"] = slot
         info["activated_at"] = datetime.now().isoformat()
         self.save_map_info(item_id, info)
