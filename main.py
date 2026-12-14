@@ -327,11 +327,15 @@ class AppController(QObject):
             publish(force=True)
             self.worker.catalog_progress.emit(100.0, len(self._catalog), len(self._catalog))
 
-            urls = [str(item.get("preview_url") or "") for item in self._catalog]
+            visible = [str(item.get("preview_url") or "") for item in self._filtered()]
+            rest = [str(item.get("preview_url") or "") for item in self._catalog]
+            urls = visible + rest
             missing = any(url and not self.preview_cache.thumb_path(url).exists() for url in urls)
             if missing:
                 await self.preview_cache.warm(
-                    urls, on_progress=lambda done, total: self.worker.previews_ready.emit()
+                    urls,
+                    on_progress=lambda done, total: self.worker.previews_ready.emit(),
+                    step=8,
                 )
 
         self.worker.submit(load())
