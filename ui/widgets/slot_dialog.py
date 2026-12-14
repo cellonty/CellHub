@@ -87,6 +87,16 @@ class SlotDialog(QDialog):
         root.addLayout(bottom)
 
     def _row(self, slot: str) -> QWidget:
+        state = self._states.get(slot)
+        label = ""
+        tone = "muted"
+        if isinstance(state, dict):
+            label = str(state.get("label") or "")
+            tone = str(state.get("tone") or "muted")
+        elif state:
+            label = str(state)
+            tone = "warn"
+
         row = QWidget()
         row.setStyleSheet(
             f"background-color: {COLORS['bg_card']}; border-radius: 8px;"
@@ -105,10 +115,10 @@ class SlotDialog(QDialog):
         )
         text.addWidget(name)
 
-        state = self._states.get(slot)
-        if state:
-            status = QLabel(tr("slots.custom", name=state))
-            status.setStyleSheet(f"color: {COLORS['warning']}; font-size: 11px;")
+        if label:
+            color = COLORS["warning"] if tone == "warn" else COLORS["text_secondary"]
+            status = QLabel(label)
+            status.setStyleSheet(f"color: {color}; font-size: 11px;")
         else:
             status = QLabel(tr("slots.free"))
             status.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 11px;")

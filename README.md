@@ -144,6 +144,12 @@ Custom maps work in **private matches with friends**, not in matchmaking.
 - Many maps are built for multiplayer: Sumo, Heatseeker, Hoops, Dropshot, Knockout, Free For All,
   Sports and Mini Games.
 
+## Startup
+
+On launch a loading screen shows the logo, a progress bar with the percentage and the number of
+maps loaded. The catalog appears as soon as the sources are done; **Skip** jumps to the catalog
+immediately while loading continues in the background.
+
 ## Visual polish
 
 - Cards fade in with a staggered cascade when a catalog or library loads.
@@ -176,6 +182,27 @@ play: no restore while the game is still starting, maps survive a play session b
 auto restore off: after the game closes the map stays installed ("Custom map active")
 auto restore on: after the game closes the original returns ("Original files intact")
 ```
+
+## 1.2.2 changes
+
+- **Startup loading screen** with a real progress bar: the app opens on it and switches to the
+  catalog when the sources are loaded. Progress is based on actual maps loaded, using the exact
+  map count published by the site, not a guess. A Skip button is available.
+- Fixed a progress callback signature bug that made both sources fail and left the catalog empty.
+- bakkesplugins.com moved to the Modify platform (`modifyapp.com`): the parser was rewritten for
+  the new catalog (`/rocket-league/maps`), slugs and `/api/v2/files/<id>/download` endpoints.
+- Google Drive downloads for Lethamyr maps are now resolved to the direct file endpoint, so maps
+  that returned an HTML page instead of a ZIP download correctly.
+- Map cards can carry several sources: the badge shows `BAKKES·LETH` when a map exists on both.
+- Parallel downloads are limited to two at a time, with retries, so sources stop answering 429.
+- Download errors now say whether the source is rate limited or the map has no version.
+- Replacing a map in an occupied slot asks for confirmation and keeps the previous map's slot
+  for a one-click reinstall.
+- The slot picker no longer reports a custom map when a slot merely differs from an old backup
+  after a game update (ownership is verified by file hash).
+- The Download button in the map page works (it sent a numeric id instead of the catalog key).
+- The hover glow no longer throws an exception (removed a dangling graphics effect).
+- `sign.bat` / `sign.ps1` added for code signing when a certificate is available.
 
 ## 1.2.1 changes
 

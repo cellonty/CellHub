@@ -55,6 +55,42 @@ class SlotManager:
         self.game_root = Path(game_root) if game_root else None
         self.backup_dir = Path(backup_dir)
         self.backup_dir.mkdir(parents=True, exist_ok=True)
+        self._hash_cache: dict[tuple[str, int, float], str] = {}
+
+    @staticmethod
+    def file_hash(path: Path) -> str:
+        import hashlib
+
+        digest = hashlib.sha1()
+        with Path(path).open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    def cached_hash(self, path: Path) -> str:
+        path = Path(path)
+        try:
+            stat = path.stat()
+        except OSError:
+            return ""
+        key = (str(path), stat.st_size, stat.st_mtime)
+        cached = self._hash_cache.get(key)
+        if cached is None:
+            cached = self.file_hash(path)
+            self._hash_cache[key] = cached
+        return cached
+
+    def file_matches(self, slot: str, source_file: Path) -> bool:
+        slot_path = self.slot_path(slot)
+        source = Path(source_file)
+        if slot_path is None or not slot_path.exists() or not source.exists():
+            return False
+        try:
+            if slot_path.stat().st_size != source.stat().st_size:
+                return False
+        except OSError:
+            return False
+        return self.cached_hash(slot_path) == self.cached_hash(source)
 
     @property
     def cooked_dir(self) -> Path | None:
@@ -242,6 +278,11 @@ class MapFileManager:
         if not files:
             logger.error("No map file in %s", self.map_dir(item_id))
             return False
+        previous = self.slot_owner(slot)
+        if previous is not None and str(previous.get("id")) != str(item_id):
+            previous["last_slot"] = slot
+            previous.pop("active_slot", None)
+            self.save_map_info(str(previous.get("id")), previous, rebuild=False)
         if not self.slots.activate(slot, files[0]):
             return False
         info = self.load_map_info(item_id)
@@ -249,6 +290,49 @@ class MapFileManager:
         info["activated_at"] = datetime.now().isoformat()
         self.save_map_info(item_id, info)
         return True
+
+    def slot_owner(self, slot: str) -> dict | None:
+        """Карта, реально лежащая в слоте: совпадает и запись, и содержимое файла."""
+        for info in self.get_all_maps():
+            if info.get("active_slot") != slot:
+                continue
+            files = self.map_files(str(info.get("id")))
+            if files and self.slots.file_matches(slot, files[0]):
+                return info
+        return None
+
+    def active_owners(self) -> dict[str, str]:
+        owners: dict[str, str] = {}
+        for info in self.get_all_maps():
+            slot = info.get("active_slot")
+            if not slot or slot in owners:
+                continue
+            files = self.map_files(str(info.get("id")))
+            if files and self.slots.file_matches(slot, files[0]):
+                owners[slot] = str(info.get("name") or info.get("id"))
+        return owners
+
+    def active_slots_by_map(self) -> dict[str, str]:
+        """id карты -> слот, но только если файл в слоте действительно её."""
+        result: dict[str, str] = {}
+        for info in self.get_all_maps():
+            slot = info.get("active_slot")
+            if not slot:
+                continue
+            files = self.map_files(str(info.get("id")))
+            if files and self.slots.file_matches(slot, files[0]):
+                result[str(info.get("id"))] = slot
+        return result
+
+    def installed_names(self) -> set[str]:
+        import re
+
+        names: set[str] = set()
+        for info in self.get_all_maps():
+            name = str(info.get("name") or "").lower()
+            if name:
+                names.add(re.sub(r"[^\w]+", "", name))
+        return names
 
     def deactivate_map(self, item_id: str | None = None) -> int:
         if item_id is None:

@@ -48,6 +48,7 @@ class MapDetailsDialog(QDialog):
         super().__init__(parent)
         self.map_data = map_data
         self.item_id = str(map_data.get("id") or "")
+        self.uid = str(map_data.get("uid") or self.item_id)
         self._gallery: list[Path] = []
         self._thumb_labels: list[QLabel] = []
         self._index = 0
@@ -152,7 +153,9 @@ class MapDetailsDialog(QDialog):
         self.download_btn.setMinimumHeight(40)
         self.download_btn.setMinimumWidth(180)
         self.download_btn.clicked.connect(
-            lambda: self.download_requested.emit(self.item_id, str(self.map_data.get("name") or self.item_id))
+            lambda: self.download_requested.emit(
+                self.uid, str(self.map_data.get("name") or self.item_id)
+            )
         )
         buttons.addWidget(self.download_btn)
 

@@ -68,20 +68,23 @@ class TopBar(QWidget):
         self.set_status(tr("status.original"), "success")
 
     def set_status(self, text: str, tone: str = "success") -> None:
-        if self.status_badge.text() == text:
+        if self.status_badge.text().endswith(text):
             return
         changed = bool(self.status_badge.text())
         color = COLORS.get(tone, COLORS["success"])
         red, green, blue = (int(color.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
-        self.status_badge.setText(text)
+        soft = f"rgba({red}, {green}, {blue}, 0.12)"
+        edge = f"rgba({red}, {green}, {blue}, 0.35)"
+        self.status_badge.setText(f"●  {text}")
         if changed:
             pulse(self.status_badge, duration=420)
-        elif changed is False:
+        else:
             fade_in(self.status_badge, duration=200)
         self.status_badge.setStyleSheet(
             f"color: {color};"
-            f"background-color: rgba({red}, {green}, {blue}, 0.14);"
-            "border-radius: 12px;"
+            f"background-color: {soft};"
+            f"border: 1px solid {edge};"
+            "border-radius: 14px;"
             "padding: 6px 14px;"
             "font-size: 12px;"
             "font-weight: 600;"

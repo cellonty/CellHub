@@ -10,6 +10,7 @@ from ui.animations import fade_in
 from ui.styles import STYLES
 from ui.widgets.downloads_bar import DownloadsBar
 from ui.widgets.library_tab import LibraryTab
+from ui.widgets.loading_screen import LoadingScreen
 from ui.widgets.settings_tab import SettingsTab
 from ui.widgets.sidebar import Sidebar
 from ui.widgets.topbar import TopBar
@@ -38,13 +39,20 @@ class MainWindow(QMainWindow):
         self.stacked.addWidget(self.library_tab)
         self.stacked.addWidget(self.settings_tab)
 
+        self.loading_screen = LoadingScreen()
+        self.content_stack = QStackedWidget()
+        self.content_stack.addWidget(self.loading_screen)
+        self.content_stack.addWidget(self.stacked)
+        self.content_stack.setCurrentWidget(self.loading_screen)
+        self.loading_screen.skip_btn.clicked.connect(self.finish_loading)
+
         self.downloads_bar = DownloadsBar()
 
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(0)
         right.addWidget(self.topbar)
-        right.addWidget(self.stacked, 1)
+        right.addWidget(self.content_stack, 1)
         right.addWidget(self.downloads_bar)
         right_widget = QWidget()
         right_widget.setLayout(right)
@@ -67,6 +75,16 @@ class MainWindow(QMainWindow):
             self.settings_tab.set_game_path(settings["game_path"])
         self.settings_tab.set_auto_restore(bool(settings.get("auto_restore", False)))
         self.settings_tab.set_language(str(settings.get("language") or "en"))
+
+    def set_loading_progress(self, percent: float, loaded: int = 0, estimate: int = 0) -> None:
+        self.loading_screen.set_progress(percent, loaded, estimate)
+        if percent >= 100:
+            self.finish_loading()
+
+    def finish_loading(self) -> None:
+        if self.content_stack.currentWidget() is self.loading_screen:
+            self.content_stack.setCurrentWidget(self.stacked)
+            fade_in(self.stacked, duration=220)
 
     def _switch_to(self, widget, button) -> None:
         if self.stacked.currentWidget() is widget:

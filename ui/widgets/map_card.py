@@ -4,8 +4,16 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from config import CARD_WIDTH, COLORS
 from i18n import tr
@@ -13,6 +21,12 @@ from ui.animations import animate_progress, mix_color
 
 RADIUS = 10
 PREVIEW_ASPECT = 16 / 9
+
+SOURCE_BADGES = {
+    "workshop": ("WORKSHOP", "#1B6FB8"),
+    "bakkesplugins": ("BAKKES", "#8A4FD1"),
+    "lethamyr": ("LETH", "#D97A1B"),
+}
 
 
 def rounded_pixmap(pixmap: QPixmap, width: int, height: int, radius: int = RADIUS) -> QPixmap:
@@ -84,8 +98,10 @@ class MapCard(QFrame):
         self._primary_button: QPushButton | None = None
         self._hover = 0.0
         self._hover_animation = QPropertyAnimation(self, b"hoverProgress", self)
-        self._hover_animation.setDuration(180)
+        self._hover_animation.setDuration(170)
         self._hover_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+
 
         self.setObjectName("mapCard")
         self.setFixedWidth(CARD_WIDTH)
@@ -131,10 +147,11 @@ class MapCard(QFrame):
 
         if self._hover > 0.01:
             glow = mix_color(COLORS["accent"], COLORS["accent_hover"], self._hover)
-            soft = QColor(glow)
-            soft.setAlpha(int(70 * self._hover))
-            painter.setPen(QPen(soft, 3.0))
-            painter.drawPath(path)
+            for width, alpha in ((5.0, 26), (3.0, 60), (1.8, 110)):
+                ring = QColor(glow)
+                ring.setAlpha(int(alpha * self._hover))
+                painter.setPen(QPen(ring, width))
+                painter.drawPath(path)
 
         border = mix_color(COLORS["bg_hover"], COLORS["accent_hover"], self._hover)
         painter.setPen(QPen(border, 1.0 + 0.6 * self._hover))
@@ -155,6 +172,20 @@ class MapCard(QFrame):
             f" border-top-right-radius: {RADIUS}px;"
         )
         self._render_preview()
+
+        source = str(self.map_data.get("source") or "workshop")
+        badge_text, badge_color = SOURCE_BADGES.get(source, SOURCE_BADGES["workshop"])
+        for extra in (self.map_data.get("also_sources") or [])[:1]:
+            extra_label = SOURCE_BADGES.get(str(extra), ("", ""))[0]
+            if extra_label:
+                badge_text = f"{badge_text}·{extra_label}"
+        self.source_badge = QLabel(badge_text, self.preview)
+        self.source_badge.setStyleSheet(
+            f"background-color: {badge_color}; color: #FFFFFF; border-radius: 7px;"
+            "padding: 2px 8px; font-size: 9px; font-weight: 700; letter-spacing: 0.6px;"
+        )
+        self.source_badge.adjustSize()
+        self.source_badge.move(8, 8)
         layout.addWidget(self.preview)
 
         info = QWidget()
@@ -172,6 +203,13 @@ class MapCard(QFrame):
         name.setFixedHeight(36)
         name.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         info_layout.addWidget(name)
+
+        self.downloaded_badge = QLabel(tr("card.downloaded"))
+        self.downloaded_badge.setStyleSheet(
+            f"color: {COLORS['success']}; font-size: 10px; font-weight: 700; background: transparent;"
+        )
+        self.downloaded_badge.hide()
+        info_layout.addWidget(self.downloaded_badge)
 
         author = QLabel(tr("card.author", author=self.map_data.get("author") or "Unknown"))
         author.setStyleSheet(
@@ -265,6 +303,16 @@ class MapCard(QFrame):
     def set_downloaded(self) -> None:
         self.set_download_state(100.0, "completed")
 
+    def mark_as_downloaded(self, downloaded: bool) -> None:
+        """Пометить карту как уже имеющуюся в библиотеке."""
+        self.downloaded_badge.setVisible(downloaded)
+        if downloaded and self._primary_button is not None:
+            self._primary_button.setEnabled(False)
+            self._primary_button.setText(tr("card.in_library"))
+        elif not downloaded and self._primary_button is not None:
+            self._primary_button.setEnabled(True)
+            self._primary_button.setText(tr("card.download"))
+
     def _render_preview(self) -> None:
         height = int(CARD_WIDTH / PREVIEW_ASPECT)
         if self._preview_path and Path(self._preview_path).exists():
@@ -272,8 +320,22 @@ class MapCard(QFrame):
             if not pixmap.isNull():
                 self.preview.setPixmap(rounded_pixmap(pixmap, CARD_WIDTH, height))
                 return
-        self.preview.setText(tr("card.no_preview"))
-        self.preview.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-size: 11px; background-color: #0C0C0E;"
-            f" border-top-left-radius: {RADIUS}px; border-top-right-radius: {RADIUS}px;"
-        )
+
+        # заглушка: тёмная плитка с первой буквой названия
+        placeholder = QPixmap(CARD_WIDTH, height)
+        placeholder.fill(QColor("#141418"))
+        painter = QPainter(placeholder)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        painter.setBrush(QColor(COLORS["bg_hover"]))
+        painter.setPen(Qt.NoPen)
+        radius = 30
+        painter.drawEllipse(CARD_WIDTH // 2 - radius, height // 2 - radius, radius * 2, radius * 2)
+        painter.setPen(QColor(COLORS["text_primary"]))
+        font = QFont()
+        font.setPixelSize(30)
+        font.setBold(True)
+        painter.setFont(font)
+        letter = (str(self.map_data.get("name") or "?").strip() or "?")[:1].upper()
+        painter.drawText(placeholder.rect(), Qt.AlignCenter, letter)
+        painter.end()
+        self.preview.setPixmap(placeholder)

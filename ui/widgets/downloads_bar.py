@@ -37,6 +37,11 @@ class DownloadRow(QWidget):
         self._build(item)
 
     def _build(self, item: dict) -> None:
+        self.setAttribute(Qt.WA_StyledBackground, True)
+        self.setStyleSheet(
+            f"QWidget {{ background-color: transparent; border-radius: 8px; }}"
+            f"QWidget:hover {{ background-color: {COLORS['bg_hover']}; }}"
+        )
         layout = QHBoxLayout(self)
         layout.setContentsMargins(20, 6, 20, 6)
         layout.setSpacing(14)
@@ -99,18 +104,39 @@ class DownloadRow(QWidget):
                 parts.append(f"{format_bytes(int(speed))}/s")
             parts.append(f"{progress:.0f}%")
             self.status.setText("   ".join(parts))
+            self.status.setStyleSheet(
+                f"color: {COLORS['accent_hover']}; font-size: 11px; font-weight: 600; background: transparent;"
+            )
         elif status == "extracting":
             self.status.setText(tr("downloads.extracting"))
+            self.status.setStyleSheet(
+                f"color: {COLORS['accent_hover']}; font-size: 11px; font-weight: 600; background: transparent;"
+            )
         elif status == "completed":
             self.status.setText(tr("downloads.completed"))
+            self.status.setStyleSheet(
+                f"color: {COLORS['success']}; font-size: 11px; font-weight: 600; background: transparent;"
+            )
         elif status == "cancelled":
             self.status.setText(tr("downloads.cancelled"))
+            self.status.setStyleSheet(
+                f"color: {COLORS['text_secondary']}; font-size: 11px; background: transparent;"
+            )
         elif status == "error":
             self.status.setText(tr("downloads.failed"))
+            self.status.setStyleSheet(
+                f"color: {COLORS['error']}; font-size: 11px; font-weight: 600; background: transparent;"
+            )
         elif status == "preparing":
             self.status.setText(tr("downloads.preparing"))
+            self.status.setStyleSheet(
+                f"color: {COLORS['text_secondary']}; font-size: 11px; background: transparent;"
+            )
         else:
             self.status.setText(tr("downloads.queued"))
+            self.status.setStyleSheet(
+                f"color: {COLORS['text_secondary']}; font-size: 11px; background: transparent;"
+            )
 
         self.cancel_btn.setEnabled(
             status in ("queued", "preparing", "downloading", "extracting")

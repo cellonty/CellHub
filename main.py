@@ -56,6 +56,7 @@ logger = logging.getLogger(__name__)
 
 SETTINGS_FILE = APP_DATA / "settings.json"
 GAME_START_TIMEOUT = 150
+MAX_CONCURRENT_DOWNLOADS = 2
 SORT_KEYS = ("popular", "new", "rating", "downloads")
 SORT_VALUES = ("trending", "new", "rating", "downloads")
 
@@ -64,6 +65,7 @@ class AsyncWorker(QObject):
     progress_signal = Signal(str, str, float)
     transfer_signal = Signal(str, object)
     downloads_changed = Signal(list)
+    catalog_progress = Signal(float, int, int)
     error_signal = Signal(str, str)
     success_signal = Signal(str)
     maps_loaded_signal = Signal(list)
@@ -121,6 +123,7 @@ class AppController(QObject):
         self._catalog_loaded = False
         self._last_publish = 0.0
         self._published_once = False
+        self._download_limit: asyncio.Semaphore | None = None
         self._query = ""
         self._sort_by = "trending"
         self._pending_query = ""
@@ -190,13 +193,13 @@ class AppController(QObject):
     def _refresh_protection_status(self) -> None:
         running = self.process_monitor.is_rocket_league_running()
         self.window.topbar.set_play_state(running)
-        custom = self.slots.customized_slots()
-        if not custom:
+        active = self.map_manager.active_owners()
+        if not active:
             self.window.topbar.set_status(tr("status.original"), "success")
-        elif len(custom) == 1:
+        elif len(active) == 1:
             self.window.topbar.set_status(tr("status.custom"), "warning")
         else:
-            self.window.topbar.set_status(tr("status.custom_count", count=len(custom)), "warning")
+            self.window.topbar.set_status(tr("status.custom_count", count=len(active)), "warning")
 
     def _on_maps_loaded(self, maps: list) -> None:
         self.window.workshop_tab.set_maps(maps)
@@ -236,6 +239,22 @@ class AppController(QObject):
     def _reload_catalog(self, query: str, sort_by: str) -> None:
         self._published_once = False
         state: dict[str, list[dict]] = {"bakkes": [], "leth": []}
+        pages: dict[str, tuple[int, int]] = {"bakkes": (0, 1), "leth": (0, 1)}
+        totals: dict[str, int | None] = {"bakkes": None, "leth": None}
+        per_page = {"bakkes": 24, "leth": 16}
+
+        def report_progress(
+            name: str, page: int, total: int, total_items: int | None = None
+        ) -> None:
+            pages[name] = (page, max(total, page))
+            if total_items:
+                totals[name] = total_items
+            loaded = len(state["bakkes"]) + len(state["leth"])
+            estimate = sum(
+                totals[key] or pages[key][1] * per_page[key] for key in pages
+            )
+            percent = min(99.0, loaded / max(1, estimate) * 100.0)
+            self.worker.catalog_progress.emit(percent, loaded, estimate)
 
         def publish(force: bool = False) -> None:
             if not force and self._published_once:
@@ -245,13 +264,20 @@ class AppController(QObject):
                 return
             self._published_once = True
             merged: list[dict] = []
-            seen: set[str] = set()
+            index_by_name: dict[str, int] = {}
             for bucket in (state["bakkes"], state["leth"]):
                 for item in bucket:
                     key = self._normalize_name(item.get("name") or "")
-                    if not key or key in seen:
+                    if not key:
                         continue
-                    seen.add(key)
+                    if key in index_by_name:
+                        # карта есть на нескольких сайтах — запоминаем все источники
+                        entry = merged[index_by_name[key]]
+                        sources = entry.setdefault("also_sources", [])
+                        if item.get("source") not in sources and item.get("source") != entry.get("source"):
+                            sources.append(item.get("source"))
+                        continue
+                    index_by_name[key] = len(merged)
                     entry = dict(item)
                     entry["uid"] = f"{entry.get('source')}-{entry.get('id')}"
                     merged.append(entry)
@@ -267,7 +293,10 @@ class AppController(QObject):
                 try:
                     async with BakkesPluginsSource() as source:
                         state["bakkes"] = await source.fetch_catalog(
-                            limit=600, progress_callback=lambda items: _publish_bucket("bakkes", items)
+                            limit=600,
+                            progress_callback=lambda items, page, total, total_items=None: _publish_bucket(
+                                "bakkes", items, page, total, total_items
+                            ),
                         )
                 except Exception as exc:
                     logger.warning("bakkesplugins catalog failed: %s", exc)
@@ -277,18 +306,25 @@ class AppController(QObject):
                 try:
                     async with LethamyrSource() as source:
                         state["leth"] = await source.fetch_catalog(
-                            limit=400, progress_callback=lambda items: _publish_bucket("leth", items)
+                            limit=400,
+                            progress_callback=lambda items, page, total, total_items=None: _publish_bucket(
+                                "leth", items, page, total, total_items
+                            ),
                         )
                 except Exception as exc:
                     logger.warning("lethamyr catalog failed: %s", exc)
                 publish()
 
-            def _publish_bucket(name: str, items: list[dict]) -> None:
+            def _publish_bucket(
+                name: str, items: list[dict], page: int, total: int, total_items=None
+            ) -> None:
                 state[name] = items
+                report_progress(name, page, total, total_items)
                 publish()
 
             await asyncio.gather(bakkes(), lethamyr())
             publish(force=True)
+            self.worker.catalog_progress.emit(100.0, len(self._catalog), len(self._catalog))
 
             urls = [str(item.get("preview_url") or "") for item in self._catalog]
             missing = any(url and not self.preview_cache.thumb_path(url).exists() for url in urls)
@@ -370,46 +406,50 @@ class AppController(QObject):
             def cancelled() -> bool:
                 return self.download_manager.is_cancelled(uid)
 
-            logger.info("Download started: %s (%s)", name, item_id)
-            self.worker.progress_signal.emit(uid, "preparing", 0.0)
-            # результат хранится локально: параллельные загрузки не мешают друг другу
-            files = None
-            info: dict = {}
-            map_dir = MAPS_DIR / item_id
-            try:
-                files, _, info = await self._download_direct(
-                    map_data, item_id, name, progress, cancelled
-                )
-            except Exception as exc:
-                logger.warning("Direct download failed: %s", exc)
-
-            if files is None and not cancelled():
+            # не больше двух загрузок одновременно: иначе источник отвечает 429
+            if self._download_limit is None:
+                self._download_limit = asyncio.Semaphore(MAX_CONCURRENT_DOWNLOADS)
+            async with self._download_limit:
+                logger.info("Download started: %s (%s)", name, item_id)
+                self.worker.progress_signal.emit(uid, "preparing", 0.0)
+                files = None
+                info: dict = {}
+                map_dir = MAPS_DIR / item_id
+                source_error = ""
                 try:
-                    files, _, info, found_dir = await self._download_by_name(
-                        name, progress, cancelled
+                    files, source_error, info = await self._download_direct(
+                        map_data, item_id, name, progress, cancelled
                     )
-                    if found_dir is not None:
-                        map_dir = found_dir
                 except Exception as exc:
-                    logger.warning("Name-match download failed: %s", exc)
+                    logger.warning("Direct download failed: %s", exc)
+                    source_error = str(exc)
 
-            self.download_manager.set_inactive(uid)
+                if files is None and not cancelled():
+                    try:
+                        files, _, info, found_dir = await self._download_by_name(
+                            name, progress, cancelled
+                        )
+                        if found_dir is not None:
+                            map_dir = found_dir
+                    except Exception as exc:
+                        logger.warning("Name-match download failed: %s", exc)
 
-            if cancelled():
-                self.download_manager.update_progress(uid, 0.0, "cancelled")
-                self.worker.progress_signal.emit(uid, "cancelled", 0.0)
-                return
+                self.download_manager.set_inactive(uid)
 
-            if files is None:
-                self.download_manager.update_progress(uid, 0.0, "error")
-                self.window.workshop_tab.update_download_state(uid, 0, "error")
-                self.worker.error_signal.emit(
-                    uid, tr("error.not_found_anywhere", name=name)
-                )
-                return
+                if cancelled():
+                    self.download_manager.update_progress(uid, 0.0, "cancelled")
+                    self.worker.progress_signal.emit(uid, "cancelled", 0.0)
+                    return
 
-            await self._save_downloaded_map(map_dir, info, map_data, name)
-            self.worker.success_signal.emit(uid)
+                if files is None:
+                    self.download_manager.update_progress(uid, 0.0, "error")
+                    self.window.workshop_tab.update_download_state(uid, 0, "error")
+                    message = source_error or tr("error.not_found_anywhere", name=name)
+                    self.worker.error_signal.emit(uid, message)
+                    return
+
+                await self._save_downloaded_map(map_dir, info, map_data, name)
+                self.worker.success_signal.emit(uid)
 
         self.worker.submit(download())
 
@@ -418,11 +458,13 @@ class AppController(QObject):
         if source == "bakkesplugins":
             async with BakkesPluginsSource() as client:
                 info = await client.get_map_info(item_id)
-                if not info or not info.get("versions"):
-                    return None, tr("error.download_failed", name=name), {}
+                if not info:
+                    return None, tr("error.source_busy", name=name), {}
+                if not info.get("versions"):
+                    return None, tr("error.no_version", name=name), {}
                 latest = client.latest_version(info)
                 if not latest:
-                    return None, tr("error.download_failed", name=name), {}
+                    return None, tr("error.no_version", name=name), {}
                 files = await client.download_map_zip(
                     latest["download_url"], MAPS_DIR / item_id, progress, cancelled
                 )
@@ -688,12 +730,15 @@ class AppController(QObject):
             QMessageBox.critical(self.window, tr("error.title"), tr("error.activate_failed"))
             return
 
-        states: dict[str, str] = {}
+        owners = self.map_manager.active_owners()
+        states: dict[str, dict] = {}
+        for slot, owner_name in owners.items():
+            states[slot] = {"label": tr("slots.custom", name=owner_name), "tone": "warn"}
         for slot in available:
-            if not self.slots.is_customized(slot):
+            if slot in states:
                 continue
-            owner = self._map_name_for_slot(slot)
-            states[slot] = owner or slot_display_name(slot)
+            if self.slots.is_customized(slot):
+                states[slot] = {"label": tr("slots.modified"), "tone": "muted"}
 
         last_slot = str(info.get("last_slot") or "")
         if last_slot and last_slot in available:
@@ -703,6 +748,21 @@ class AppController(QObject):
         dialog = SlotDialog(map_name, available, states, suggested, self.window)
 
         def install(slot: str) -> None:
+            occupant = self.map_manager.slot_owner(slot)
+            if occupant is not None and str(occupant.get("id")) != str(item_id):
+                answer = QMessageBox.question(
+                    self.window,
+                    tr("slots.replace.title"),
+                    tr(
+                        "slots.replace.text",
+                        slot=slot_display_name(slot),
+                        old=occupant.get("name") or occupant.get("id"),
+                        new=map_name,
+                    ),
+                    QMessageBox.Yes | QMessageBox.No,
+                )
+                if answer != QMessageBox.Yes:
+                    return
             if self.process_monitor.is_rocket_league_running():
                 answer = QMessageBox.question(
                     self.window,
@@ -729,11 +789,7 @@ class AppController(QObject):
         dialog.exec()
 
     def _map_name_for_slot(self, slot: str) -> str | None:
-        for info in self.map_manager.get_all_maps():
-            if self.map_manager.load_map_info(str(info.get("id"))).get("active_slot") == slot:
-                if self.slots.is_customized(slot):
-                    return str(info.get("name") or info.get("id"))
-        return None
+        return self.map_manager.active_owners().get(slot)
 
     def _on_delete_requested(self, item_id: str) -> None:
         if self.map_manager.delete_map(item_id):
@@ -830,16 +886,18 @@ class AppController(QObject):
             logger.warning("Could not restore the original files on exit")
 
     def _refresh_library(self) -> None:
+        active = self.map_manager.active_slots_by_map()
         maps = []
         for info in self.map_manager.get_all_maps():
             entry = dict(info)
-            slot = self.map_manager.active_slot_of(str(entry.get("id")))
+            slot = active.get(str(entry.get("id")))
             if slot:
                 entry["active_slot"] = slot
             else:
                 entry.pop("active_slot", None)
             maps.append(entry)
         self.window.library_tab.set_maps(maps, MAPS_DIR)
+        self.window.workshop_tab.set_downloaded_names(self.map_manager.installed_names())
 
     def _refresh_downloads_bar(self) -> None:
         self.window.downloads_bar.update_downloads(self.download_manager.get_all_downloads())
@@ -924,6 +982,7 @@ def main() -> None:
     thread.start()
 
     window = MainWindow(settings=settings)
+    worker.catalog_progress.connect(window.set_loading_progress)
     controller = AppController(window, worker, thread)
 
     def apply_language() -> None:

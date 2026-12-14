@@ -92,6 +92,7 @@ class WorkshopTab(QWidget):
         self._maps: list[dict] = []
         self._cards: dict[str, MapCard] = {}
         self._preview_lookup = None
+        self._downloaded_names: set[str] = set()
         self._columns = 0
         self._page = 0
         self._page_size = PAGE_SIZE
@@ -198,6 +199,22 @@ class WorkshopTab(QWidget):
                 return map_data
         return None
 
+    def set_downloaded_names(self, normalized_names: set[str]) -> None:
+        """Отметить на карточках карты, которые уже есть в библиотеке."""
+        self._downloaded_names = set(normalized_names or ())
+        self._apply_downloaded_marks()
+
+    def _apply_downloaded_marks(self) -> None:
+        import re
+
+        for map_data in self._maps:
+            uid = str(map_data.get("uid") or "")
+            card = self._cards.get(uid)
+            if card is None:
+                continue
+            key = re.sub(r"[^\w]+", "", str(map_data.get("name") or "").lower())
+            card.mark_as_downloaded(bool(key) and key in self._downloaded_names)
+
     def update_download_state(self, uid: str, progress: float, status: str) -> None:
         card = self._cards.get(str(uid))
         if card is not None:
@@ -258,6 +275,8 @@ class WorkshopTab(QWidget):
         for column in range(self._columns):
             self.grid.setColumnStretch(column, 0)
         self.grid.setColumnStretch(self._columns, 1)
+
+        self._apply_downloaded_marks()
 
         self.pager.set_state(
             self._page,

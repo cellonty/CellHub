@@ -62,13 +62,22 @@ class LethamyrSource:
         return None
 
     async def fetch_catalog(
-        self, limit: int = 600, max_pages: int = 20, progress_callback=None
+        self,
+        limit: int = 600,
+        max_pages: int = 20,
+        progress_callback=None,
+        cancel_check=None,
     ) -> list[dict]:
         results: list[dict] = []
         seen: set[str] = set()
         empty_streak = 0
+        total_pages = None
         for page in range(1, max_pages + 1):
+            if cancel_check is not None and cancel_check():
+                break
             batch = await self.search_maps(page=page, limit=16)
+            if total_pages is None and batch:
+                total_pages = await self._total_pages()
             fresh = [item for item in batch if item["id"] not in seen]
             if not fresh:
                 empty_streak += 1
@@ -81,10 +90,25 @@ class LethamyrSource:
                 seen.add(item["id"])
                 results.append(item)
             if progress_callback:
-                progress_callback(list(results))
+                progress_callback(list(results), page, total_pages or max_pages, None)
             if len(results) >= limit:
                 break
         return results[:limit]
+
+    async def _total_pages(self) -> int | None:
+        html = await self._get_text(f"{SITE}/maps")
+        if not html:
+            return None
+        soup = BeautifulSoup(html, "html.parser")
+        pages = [
+            int(number)
+            for anchor in soup.select('a[href*="page="]')
+            for number in re.findall(r"page=(\d+)", anchor.get("href") or "")
+        ]
+        text_match = re.search(r"out of\s+(\d+)\s+pages", soup.get_text(" ", strip=True))
+        if text_match:
+            pages.append(int(text_match.group(1)))
+        return max(pages) if pages else None
 
     async def search_maps(self, query: str = "", page: int = 1, limit: int = 60) -> list[dict]:
         url = f"{SITE}/maps"
@@ -311,30 +335,9 @@ class LethamyrSource:
 
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
-        payload = BytesIO()
-        try:
-            async with self._session.get(
-                download_url, timeout=aiohttp.ClientTimeout(total=600)
-            ) as response:
-                if response.status != 200:
-                    logger.warning("lethamyr.com download HTTP %s", response.status)
-                    return None
-                total = int(response.headers.get("content-length", 0))
-                downloaded = 0
-                last_report = 0.0
-                async for chunk in response.content.iter_chunked(65536):
-                    if cancel_check is not None and cancel_check():
-                        return None
-                    payload.write(chunk)
-                    downloaded += len(chunk)
-                    now = asyncio.get_event_loop().time()
-                    if progress_callback and total and now - last_report >= 0.2:
-                        last_report = now
-                        progress_callback(
-                            downloaded / total * 95.0, "downloading", downloaded, total
-                        )
-        except (aiohttp.ClientError, TimeoutError) as exc:
-            logger.warning("lethamyr.com download failed: %s", exc)
+
+        payload = await self._fetch_payload(download_url, progress_callback, cancel_check)
+        if payload is None:
             return None
 
         if progress_callback:
@@ -357,6 +360,104 @@ class LethamyrSource:
 
         files = sorted(output_dir.rglob("*.upk")) + sorted(output_dir.rglob("*.udk"))
         return files or None
+
+    async def _fetch_payload(self, url: str, progress_callback, cancel_check) -> BytesIO | None:
+        """Скачать архив.
+
+        Часть карт Lethamyr лежит на Google Drive, который для крупных файлов
+        сначала отдаёт HTML-страницу подтверждения. Поэтому при HTML-ответе
+        переходим на прямой эндпоинт drive.usercontent.google.com.
+        """
+        data, content_type, final_url = await self._stream(url, progress_callback, cancel_check)
+        if data is None:
+            return None
+
+        if self._is_html(data, content_type):
+            file_id = None
+            match = re.search(r"/file/d/([\w-]+)", final_url or url)
+            if match:
+                file_id = match.group(1)
+            if not file_id:
+                match = re.search(r'name="id"\s+value="([\w-]+)"', data.decode("utf-8", "replace"))
+                if match:
+                    file_id = match.group(1)
+            if file_id:
+                direct = (
+                    f"https://drive.usercontent.google.com/download?id={file_id}"
+                    "&export=download&confirm=t"
+                )
+                logger.info("Google Drive redirect detected, retrying direct download")
+                data, content_type, final_url = await self._stream(
+                    direct, progress_callback, cancel_check
+                )
+                if data is None:
+                    return None
+                if self._is_html(data, content_type):
+                    uuid = re.search(
+                        r'name="uuid"\s+value="([\w-]+)"', data.decode("utf-8", "replace")
+                    )
+                    if uuid:
+                        direct = (
+                            f"https://drive.usercontent.google.com/download?id={file_id}"
+                            f"&export=download&confirm=t&uuid={uuid.group(1)}"
+                        )
+                        data, content_type, final_url = await self._stream(
+                            direct, progress_callback, cancel_check
+                        )
+                        if data is None:
+                            return None
+            if self._is_html(data, content_type):
+                logger.warning("lethamyr.com: download page could not be resolved to a file")
+                return None
+
+        payload = BytesIO(data)
+        if not data.startswith(b"PK"):
+            logger.warning("lethamyr.com: downloaded content is not a zip archive")
+            return None
+        return payload
+
+    async def _stream(
+        self, url: str, progress_callback, cancel_check
+    ) -> tuple[bytes | None, str, str]:
+        if self._session is None:
+            raise RuntimeError("LethamyrSource must be used as an async context manager")
+        try:
+            async with self._session.get(
+                url, timeout=aiohttp.ClientTimeout(total=600)
+            ) as response:
+                if response.status != 200:
+                    logger.warning("lethamyr.com download HTTP %s", response.status)
+                    return None, "", url
+                final_url = str(response.url)
+                content_type = response.headers.get("content-type", "")
+                total = int(response.headers.get("content-length", 0))
+                buffer = bytearray()
+                last_report = 0.0
+                async for chunk in response.content.iter_chunked(65536):
+                    if cancel_check is not None and cancel_check():
+                        return None, content_type, final_url
+                    buffer.extend(chunk)
+                    if progress_callback and total:
+                        now = asyncio.get_event_loop().time()
+                        if now - last_report >= 0.2:
+                            last_report = now
+                            progress_callback(
+                                min(95.0, len(buffer) / total * 95.0),
+                                "downloading",
+                                len(buffer),
+                                total,
+                            )
+                return bytes(buffer), content_type, final_url
+        except (aiohttp.ClientError, TimeoutError) as exc:
+            logger.warning("lethamyr.com download failed: %s", exc)
+            return None, "", url
+
+    @staticmethod
+    def _is_html(data: bytes, content_type: str) -> bool:
+        if "text/html" in (content_type or "").lower():
+            return True
+        head = data[:200].lstrip().lower()
+        return head.startswith(b"<!doctype html") or head.startswith(b"<html")
 
     @staticmethod
     def _extract(payload: BytesIO, output_dir: Path) -> None:

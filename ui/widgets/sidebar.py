@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 
 from config import COLORS, resource_path
 from i18n import tr
+from modules.storage import APP_VERSION
 
 NAV_STYLES = """
 QPushButton {{
@@ -55,11 +56,12 @@ class Sidebar(QWidget):
         logo_path = self._logo_path()
         if logo_path is not None:
             logo = QLabel()
-            logo.setPixmap(
-                QPixmap(str(logo_path)).scaled(36, 36, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            )
-            logo.setFixedSize(36, 36)
+            logo.setFixedSize(38, 38)
             logo.setAlignment(Qt.AlignCenter)
+            logo.setStyleSheet("background-color: #101014; border-radius: 10px; border: 1px solid #2A2A31;")
+            logo.setPixmap(
+                QPixmap(str(logo_path)).scaled(30, 30, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            )
             header_layout.addWidget(logo)
 
         title = QLabel(tr("app.title"))
@@ -88,6 +90,13 @@ class Sidebar(QWidget):
             layout.addWidget(button)
 
         layout.addStretch()
+
+        version = QLabel(f"v{APP_VERSION}")
+        version.setStyleSheet(
+            f"color: {COLORS['text_secondary']}; font-size: 10px; padding: 12px 18px;"
+        )
+        layout.addWidget(version)
+
         self.workshop_btn.setProperty("active", True)
 
     @staticmethod
