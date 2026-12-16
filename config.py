@@ -11,7 +11,38 @@ def resource_path(*parts: str) -> Path:
     return Path(__file__).resolve().parent.joinpath(*parts)
 
 APP_NAME = "CellHub"
-APP_DATA = Path(os.environ.get("APPDATA", Path.home())) / APP_NAME
+
+
+def _base_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+def _is_writable(directory: Path) -> bool:
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        probe = directory / ".write_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink()
+        return True
+    except OSError:
+        return False
+
+
+def _pick_data_dir() -> Path:
+    candidates = [Path(os.environ.get("APPDATA", Path.home())) / APP_NAME]
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        candidates.append(Path(local) / APP_NAME)
+    candidates.append(_base_dir() / "CellHubData")
+    for candidate in candidates:
+        if _is_writable(candidate):
+            return candidate
+    return candidates[0]
+
+
+APP_DATA = _pick_data_dir()
 MAPS_DIR = APP_DATA / "maps"
 BACKUP_DIR = APP_DATA / "backups"
 for directory in (APP_DATA, MAPS_DIR, BACKUP_DIR):
@@ -20,17 +51,17 @@ for directory in (APP_DATA, MAPS_DIR, BACKUP_DIR):
 DEFAULT_MAP_FILE = "Labs_Underpass_P.upk"
 
 COLORS = {
-    "bg_main": "#121212",
-    "bg_sidebar": "#18181C",
-    "bg_card": "#202024",
-    "bg_hover": "#2A2A30",
-    "accent": "#0074E4",
-    "accent_hover": "#0086FF",
-    "text_primary": "#F5F5F5",
-    "text_secondary": "#9A9A9E",
-    "success": "#00C853",
-    "warning": "#FFA500",
-    "error": "#FF5252",
+    "bg_main": "#111318",
+    "bg_sidebar": "#171A21",
+    "bg_card": "#20242D",
+    "bg_hover": "#2B303B",
+    "accent": "#3686F5",
+    "accent_hover": "#57A0FF",
+    "text_primary": "#F3F6FC",
+    "text_secondary": "#A6B0C2",
+    "success": "#32D296",
+    "warning": "#F4B740",
+    "error": "#FF647C",
 }
 CARD_WIDTH = 280
 CARD_HEIGHT = 158

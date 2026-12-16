@@ -7,7 +7,7 @@ import os
 import shutil
 from pathlib import Path
 
-APP_VERSION = "1.2.2"
+APP_VERSION = "1.2.3"
 SCHEMA_VERSION = 3
 
 logger = logging.getLogger(__name__)
@@ -23,7 +23,6 @@ DEFAULT_SETTINGS = {
 
 
 def _process_identity(pid: int) -> tuple[int, str] | None:
-    """Время старта и имя процесса: PID в Windows переиспользуется."""
     try:
         import psutil
 
@@ -48,7 +47,6 @@ def _lock_owner_is_running(content: list[str]) -> bool:
     if identity is None:
         return False
     create_time, name = identity
-    # тот же PID мог достаться другому процессу после перезапуска
     if stored_time and abs(create_time - stored_time) > 2:
         return False
     return "cellhub" in name or "python" in name
@@ -91,7 +89,11 @@ def read_json(path: Path, default):
         return default
 
 
+LAST_WRITE_ERROR = ""
+
+
 def write_json(path: Path, data) -> bool:
+    global LAST_WRITE_ERROR
     target = Path(path)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -102,8 +104,10 @@ def write_json(path: Path, data) -> bool:
         if target.exists():
             shutil.copy2(target, target.with_suffix(target.suffix + ".bak"))
         os.replace(temp, target)
+        LAST_WRITE_ERROR = ""
         return True
     except (OSError, TypeError) as exc:
+        LAST_WRITE_ERROR = str(exc)
         logger.error("Could not write %s: %s", target, exc)
         return False
 
@@ -180,7 +184,6 @@ def migrate(app_data: Path, settings_path: Path) -> list[str]:
         save_settings(settings_path, merged)
         actions.append(f"migrated settings from schema {version} to {SCHEMA_VERSION}")
     elif stored.get("app_version") != APP_VERSION:
-        # метаданные обновляем, чтобы по settings.json было видно реальную версию
         refreshed = dict(stored)
         refresh_settings = save_settings(settings_path, refreshed)
         if refresh_settings:

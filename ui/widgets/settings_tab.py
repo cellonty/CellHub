@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -51,9 +52,21 @@ class SettingsTab(QWidget):
         self._build()
 
     def _build(self) -> None:
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        page = QWidget()
+        page.setStyleSheet("background: transparent;")
+        layout = QVBoxLayout(page)
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(18)
+        scroll.setWidget(page)
+        outer.addWidget(scroll, 1)
 
         layout.addWidget(section_title(tr("settings.game_folder")))
         path_row = QHBoxLayout()
@@ -185,8 +198,9 @@ class SettingsTab(QWidget):
         settings["language"] = self.get_language()
         settings["auto_restore"] = self.get_auto_restore()
         if not storage.save_settings(settings_path, settings):
+            reason = storage.LAST_WRITE_ERROR or str(settings_path)
             QMessageBox.critical(
-                self, tr("error.title"), tr("settings.save_failed", error=str(settings_path))
+                self, tr("error.title"), tr("settings.save_failed", error=reason)
             )
             return
         self.saved.emit()

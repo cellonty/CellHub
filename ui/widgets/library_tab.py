@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
 
 from config import COLORS
 from i18n import tr
-from ui.animations import fade_in
 from ui.widgets.map_card import MapCard
 
 MAX_STAGGERED_CARDS = 24
@@ -29,12 +28,14 @@ class LibraryTab(QWidget):
     delete_requested = Signal(str)
     restore_requested = Signal()
     import_requested = Signal(str)
+    details_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self._maps: list[dict] = []
         self._maps_dir: Path | None = None
         self._columns = 0
+        self._card_width = 0
         self._build()
 
     def _build(self) -> None:
@@ -44,12 +45,15 @@ class LibraryTab(QWidget):
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
         self.scroll.setFrameShape(QScrollArea.NoFrame)
         self.scroll.setStyleSheet(f"background-color: {COLORS['bg_main']}; border: none;")
 
         self.container = QWidget()
         self.container.setStyleSheet(f"background-color: {COLORS['bg_main']};")
         self.grid = QGridLayout(self.container)
+        self.grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         self.grid.setContentsMargins(20, 20, 20, 20)
         self.grid.setHorizontalSpacing(18)
         self.grid.setVerticalSpacing(18)
@@ -71,7 +75,7 @@ class LibraryTab(QWidget):
         layout.addWidget(self.empty_widget, 1)
 
         bottom = QHBoxLayout()
-        bottom.setContentsMargins(20, 0, 20, 18)
+        bottom.setContentsMargins(20, 12, 20, 12)
         bottom.setSpacing(10)
 
         self.import_btn = QPushButton(tr("library.import"))
@@ -98,7 +102,10 @@ class LibraryTab(QWidget):
         )
         self.restore_btn.clicked.connect(self._confirm_restore)
         bottom.addWidget(self.restore_btn)
-        layout.addLayout(bottom)
+        footer = QWidget()
+        footer.setObjectName("pageFooter")
+        footer.setLayout(bottom)
+        layout.addWidget(footer)
 
     def _pick_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -119,14 +126,13 @@ class LibraryTab(QWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        if self._compute_columns() != self._columns:
-            self._relayout()
+        if self._maps and self._grid_metrics() != (self._columns, self._card_width):
+            self._relayout(animate=False)
 
-    def _compute_columns(self) -> int:
-        from config import CARD_WIDTH
-
-        usable = max(self.width() - 40, CARD_WIDTH)
-        return max(1, usable // (CARD_WIDTH + 18))
+    def _grid_metrics(self) -> tuple[int, int]:
+        usable = max(240, self.width() - 52)
+        columns = max(1, (usable + 18) // 278)
+        return columns, (usable - 18 * (columns - 1)) // columns
 
     def set_maps(self, maps: list[dict], maps_dir: Path | None = None) -> None:
         self._maps = list(maps or [])
@@ -138,6 +144,7 @@ class LibraryTab(QWidget):
             item = self.grid.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                widget.hide()
                 widget.deleteLater()
 
     def _relayout(self, animate: bool = False) -> None:
@@ -151,7 +158,7 @@ class LibraryTab(QWidget):
         self.scroll.show()
         self.empty_widget.hide()
 
-        columns = max(1, self._compute_columns())
+        columns, self._card_width = self._grid_metrics()
         self._columns = columns
 
         for index, map_data in enumerate(self._maps):
@@ -163,18 +170,15 @@ class LibraryTab(QWidget):
             card = MapCard(
                 map_data,
                 preview_path=preview,
+                card_width=self._card_width,
                 buttons=[
                     (tr("library.activate"), "primary", lambda i=item_id: self.activate_requested.emit(i)),
                     (tr("library.delete"), "ghost", lambda i=item_id: self._confirm_delete(i)),
                 ],
             )
+            card.open_details.connect(lambda _uid, i=item_id: self.details_requested.emit(i))
             self.grid.addWidget(card, index // columns, index % columns, Qt.AlignTop)
-            if animate and index < MAX_STAGGERED_CARDS:
-                fade_in(card, duration=220, delay=index * STAGGER_STEP)
 
-        for column in range(columns):
-            self.grid.setColumnStretch(column, 0)
-        self.grid.setColumnStretch(columns, 1)
 
     def _confirm_delete(self, item_id: str) -> None:
         answer = QMessageBox.question(

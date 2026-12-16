@@ -14,9 +14,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from config import CARD_WIDTH, COLORS
+from config import COLORS
 from i18n import tr
-from ui.animations import fade_in
 from ui.widgets.map_card import MapCard
 
 PAGE_SIZE = 24
@@ -67,7 +66,7 @@ class Pager(QWidget):
         button.setFixedSize(34, 28)
         button.setStyleSheet(
             f"QPushButton {{ background-color: {COLORS['bg_card']}; color: {COLORS['text_primary']};"
-            " border: none; border-radius: 6px; font-size: 15px; font-weight: 700; }"
+            " border: none; padding: 0; border-radius: 6px; font-size: 20px; font-weight: 700; }"
             f"QPushButton:hover {{ background-color: {COLORS['bg_hover']}; color: {COLORS['accent_hover']}; }}"
             f"QPushButton:disabled {{ color: {COLORS['text_secondary']};"
             f" background-color: {COLORS['bg_main']}; }}"
@@ -94,6 +93,7 @@ class WorkshopTab(QWidget):
         self._preview_lookup = None
         self._downloaded_names: set[str] = set()
         self._columns = 0
+        self._card_width = 0
         self._page = 0
         self._page_size = PAGE_SIZE
         self._build()
@@ -132,12 +132,15 @@ class WorkshopTab(QWidget):
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
         self.scroll.setFrameShape(QScrollArea.NoFrame)
         self.scroll.setStyleSheet(f"background-color: {COLORS['bg_main']}; border: none;")
 
         self.container = QWidget()
         self.container.setStyleSheet(f"background-color: {COLORS['bg_main']};")
         self.grid = QGridLayout(self.container)
+        self.grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         self.grid.setContentsMargins(20, 12, 20, 12)
         self.grid.setHorizontalSpacing(18)
         self.grid.setVerticalSpacing(18)
@@ -169,12 +172,13 @@ class WorkshopTab(QWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        if self._maps and self._compute_columns() != self._columns:
+        if self._maps and self._grid_metrics() != (self._columns, self._card_width):
             self._render_page(animate=False)
 
-    def _compute_columns(self) -> int:
-        usable = max(self.width() - 40, CARD_WIDTH)
-        return max(1, usable // (CARD_WIDTH + 18))
+    def _grid_metrics(self) -> tuple[int, int]:
+        usable = max(240, self.width() - 52)
+        columns = max(1, (usable + 18) // 278)
+        return columns, (usable - 18 * (columns - 1)) // columns
 
     def set_maps(self, maps: list[dict]) -> None:
         self._maps = list(maps or [])
@@ -210,7 +214,6 @@ class WorkshopTab(QWidget):
         return None
 
     def set_downloaded_names(self, normalized_names: set[str]) -> None:
-        """Отметить на карточках карты, которые уже есть в библиотеке."""
         self._downloaded_names = set(normalized_names or ())
         self._apply_downloaded_marks()
 
@@ -235,6 +238,7 @@ class WorkshopTab(QWidget):
             item = self.grid.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                widget.hide()
                 widget.deleteLater()
         self._cards = {}
 
@@ -258,7 +262,7 @@ class WorkshopTab(QWidget):
         start = self._page * self._page_size
         page_items = self._maps[start : start + self._page_size]
 
-        self._columns = max(1, self._compute_columns())
+        self._columns, self._card_width = self._grid_metrics()
         for index, map_data in enumerate(page_items):
             uid = str(map_data.get("uid") or "")
             name = str(map_data.get("name") or "")
@@ -268,6 +272,7 @@ class WorkshopTab(QWidget):
             card = MapCard(
                 map_data,
                 preview_path=preview,
+                card_width=self._card_width,
                 buttons=[
                     (
                         tr("card.download"),
@@ -279,12 +284,7 @@ class WorkshopTab(QWidget):
             card.open_details.connect(self.details_requested.emit)
             self._cards[uid] = card
             self.grid.addWidget(card, index // self._columns, index % self._columns, Qt.AlignTop)
-            if animate and index < MAX_ANIMATED_CARDS:
-                fade_in(card, duration=190, delay=index * STAGGER_STEP)
 
-        for column in range(self._columns):
-            self.grid.setColumnStretch(column, 0)
-        self.grid.setColumnStretch(self._columns, 1)
 
         self._apply_downloaded_marks()
 

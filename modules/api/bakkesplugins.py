@@ -25,11 +25,6 @@ _CACHE_TTL = 3600.0
 
 
 class BakkesPluginsSource:
-    """Каталог карт Rocket League на Modify (бывший bakkesplugins.com).
-
-    Сайт мигрировал на modifyapp.com: каталог /rocket-league/maps, страницы карт
-    по слагам, файлы отдаются через /api/v2/files/<id>/download (редирект на CDN).
-    """
 
     def __init__(self):
         self._session: aiohttp.ClientSession | None = None
@@ -262,28 +257,62 @@ class BakkesPluginsSource:
                 break
 
         rating = 0.0
-        rating_match = re.search(r"Rating\s+([\d.]+)", text) or re.search(r"([\d.]+)\s*\(\s*\d+\s*\)", text)
-        if rating_match:
-            try:
-                rating = float(rating_match.group(1))
-            except ValueError:
-                rating = 0.0
+        ratings_count = 0
+        rating_node = soup.select_one('span[title*="out of 5"]')
+        if rating_node is not None:
+            found = re.search(
+                r"([\d.]+)\s*out of\s*5(?:\s*from\s*([\d,]+)\s*rating)?",
+                rating_node.get("title") or "",
+            )
+            if found:
+                try:
+                    rating = float(found.group(1))
+                except ValueError:
+                    rating = 0.0
+                if found.group(2):
+                    ratings_count = int(re.sub(r"[^\d]", "", found.group(2)))
+        if not rating:
+            fallback = re.search(r"([\d.]+)\s*\(\s*(\d+)\s*\)", text)
+            if fallback:
+                try:
+                    rating = float(fallback.group(1))
+                    ratings_count = int(fallback.group(2))
+                except ValueError:
+                    rating = 0.0
 
         installs_match = re.search(r"Installs\s+([\d,.]+[KM]?)", text)
-        version_match = re.search(r"Version\s+([\w.]+)", text)
+        version_match = re.search(r"Version\s+([\w.]+)", text) or re.search(
+            r"Download\s+([\d.]+)", text
+        )
         updated_match = re.search(r"Updated\s+([A-Z][a-z]{2} \d{1,2}, \d{4})", text)
         size_match = re.search(r"(\d[\d.,]*\s*[KMG]B)\s+Installs", text)
 
         author = "Unknown"
-        author_match = re.search(r"\b(?:by|Author)\s+([\w .-]{2,32})", text)
-        if author_match:
-            author = author_match.group(1).strip()
+        author_url = ""
+        author_link = soup.select_one('a[href^="/members/"]')
+        if author_link is not None:
+            href = author_link.get("href") or ""
+            if href:
+                author_url = SITE + href
+            copy = BeautifulSoup(str(author_link), "html.parser")
+            for hidden in copy.select("[aria-hidden]"):
+                hidden.decompose()
+            author = copy.get_text(" ", strip=True) or "Unknown"
+
+        preview_url = ""
+        cover = soup.select_one('section[aria-label="Gallery"] img[src]')
+        if cover is not None:
+            preview_url = (cover.get("src") or "").strip()
+        if not preview_url:
+            preview_url = meta("og:image")
 
         info: dict = {
             "id": str(map_id),
             "name": title,
             "author": author,
-            "preview_url": meta("og:image"),
+            "author_url": author_url,
+            "ratings_count": ratings_count,
+            "preview_url": preview_url,
             "description": meta("og:description"),
             "rating": rating,
             "url": f"{MAPS_URL}/{map_id}",

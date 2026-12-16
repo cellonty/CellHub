@@ -16,11 +16,10 @@ from PySide6.QtWidgets import (
 
 from config import COLORS
 from i18n import tr
-from ui.animations import fade_swap
+from ui.styles import STYLES
 from ui.widgets.map_card import format_count, rounded_pixmap
 
 DETAILS_WIDTH = 760
-DETAILS_PREVIEW_HEIGHT = int(DETAILS_WIDTH / (16 / 9))
 THUMB_WIDTH = 128
 THUMB_HEIGHT = 72
 
@@ -54,9 +53,14 @@ class MapDetailsDialog(QDialog):
         self._index = 0
 
         self.setWindowTitle(str(self.map_data.get("name") or ""))
-        self.setFixedWidth(DETAILS_WIDTH)
-        self.setStyleSheet(DIALOG_STYLES)
+        screen = parent.screen() if parent is not None else self.screen()
+        area = screen.availableGeometry()
+        self._width = min(DETAILS_WIDTH, area.width() - 48)
+        self._cover_height = min(360, self._width * 9 // 16, area.height() * 2 // 5)
+        self.setFixedWidth(self._width)
+        self.setStyleSheet(STYLES + DIALOG_STYLES)
         self._build(preview_path)
+        self.resize(self._width, min(680, area.height() - 64))
 
     def _build(self, preview_path: Path | None) -> None:
         root = QVBoxLayout(self)
@@ -64,13 +68,13 @@ class MapDetailsDialog(QDialog):
         root.setSpacing(0)
 
         self.big_preview = QLabel()
-        self.big_preview.setFixedSize(DETAILS_WIDTH, DETAILS_PREVIEW_HEIGHT)
+        self.big_preview.setFixedSize(self._width, self._cover_height)
         self.big_preview.setAlignment(Qt.AlignCenter)
         if preview_path is not None and Path(preview_path).exists():
             pixmap = QPixmap(str(preview_path))
             if not pixmap.isNull():
                 self.big_preview.setPixmap(
-                    rounded_pixmap(pixmap, DETAILS_WIDTH, DETAILS_PREVIEW_HEIGHT, 0)
+                    pixmap.scaled(self._width, self._cover_height, Qt.KeepAspectRatio, Qt.SmoothTransformation)
                 )
             else:
                 self._preview_placeholder()
@@ -83,6 +87,7 @@ class MapDetailsDialog(QDialog):
         self.thumbs_row.setContentsMargins(0, 0, 0, 0)
         self.thumbs_row.setSpacing(6)
         root.addWidget(self.thumbs_widget)
+        self.thumbs_widget.hide()
 
         info = QWidget()
         info.setStyleSheet(f"background-color: {COLORS['bg_main']};")
@@ -143,7 +148,7 @@ class MapDetailsDialog(QDialog):
         self.description_scroll = QScrollArea()
         self.description_scroll.setWidgetResizable(True)
         self.description_scroll.setWidget(self.description_label)
-        self.description_scroll.setMinimumHeight(160)
+        self.description_scroll.setMinimumHeight(72)
         layout.addWidget(self.description_scroll, 1)
 
         buttons = QHBoxLayout()
@@ -165,14 +170,19 @@ class MapDetailsDialog(QDialog):
         open_btn.setObjectName("secondary")
         open_btn.setMinimumHeight(40)
         open_btn.setCursor(Qt.PointingHandCursor)
+        open_btn.setEnabled(bool(page_url))
         open_btn.clicked.connect(
             lambda _checked=False, url=page_url: QDesktopServices.openUrl(QUrl(url)) if url else None
         )
         buttons.addWidget(open_btn)
         buttons.addStretch()
-        layout.addLayout(buttons)
+        footer = QWidget()
+        footer.setObjectName("pageFooter")
+        buttons.setContentsMargins(20, 12, 20, 12)
+        footer.setLayout(buttons)
 
         root.addWidget(info, 1)
+        root.addWidget(footer)
 
     def _preview_placeholder(self) -> None:
         self.big_preview.setText(tr("details.no_cover"))
@@ -186,20 +196,31 @@ class MapDetailsDialog(QDialog):
             self.title_label.setText(str(name))
             self.setWindowTitle(str(name))
 
-        rating = int(float(details.get("rating") or 0))
-        filled = "★" * rating
-        empty = "☆" * max(0, 5 - rating)
+        rating_value = float(details.get("rating") or 0)
+        filled_count = int(rating_value)
+        filled = "★" * filled_count
+        empty = "☆" * max(0, 5 - filled_count)
         count = int(details.get("ratings_count") or 0)
-        count_text = ""
-        if count:
-            label = tr("details.ratings", count=f"{count:,}").replace(",", " ")
-            count_text = (
-                f" &nbsp;<span style='color:{COLORS['text_secondary']};font-size:12px'>{label}</span>"
+
+        if rating_value <= 0 and not count:
+            self.stars_label.setText(
+                f"<span style='color:{COLORS['text_secondary']};font-size:12px'>"
+                f"{tr('details.no_ratings')}</span>"
             )
-        self.stars_label.setText(
-            f"<span style='color:#FFC107'>{filled}</span>"
-            f"<span style='color:#3A3A42'>{empty}</span>{count_text}"
-        )
+        else:
+            count_text = ""
+            if count:
+                label = tr("details.ratings", count=f"{count:,}").replace(",", " ")
+                count_text = (
+                    f" &nbsp;<span style='color:{COLORS['text_secondary']};font-size:12px'>"
+                    f"{label}</span>"
+                )
+            self.stars_label.setText(
+                f"<span style='color:#FFC107'>{filled}</span>"
+                f"<span style='color:#3A3A42'>{empty}</span>"
+                f"<span style='color:{COLORS['text_primary']};font-size:13px'>"
+                f"&nbsp;{rating_value:.1f}</span>{count_text}"
+            )
 
         author = details.get("author") or self.map_data.get("author") or "Unknown"
         author_url = str(details.get("author_url") or "")
@@ -222,6 +243,7 @@ class MapDetailsDialog(QDialog):
         if tags:
             meta_parts.append(tr("details.tags", value=", ".join(tags)))
         self.meta_label.setText("   •   ".join(meta_parts))
+        self.meta_label.setVisible(bool(meta_parts))
 
         stats_parts: list[str] = []
         if details.get("subscribers"):
@@ -232,6 +254,7 @@ class MapDetailsDialog(QDialog):
         if visitors:
             stats_parts.append(tr("details.views", value=format_count(visitors)))
         self.stats_label.setText("   •   ".join(stats_parts))
+        self.stats_label.setVisible(bool(stats_parts))
 
         description_html = (details.get("description_html") or "").strip()
         if description_html:
@@ -243,7 +266,11 @@ class MapDetailsDialog(QDialog):
             self.description_label.setText(tr("details.no_description"))
 
     def set_gallery(self, paths: list[Path]) -> None:
-        valid = [Path(path) for path in paths if Path(path).exists()]
+        valid = []
+        for path in dict.fromkeys(map(Path, paths)):
+            pixmap = QPixmap(str(path))
+            if not pixmap.isNull():
+                valid.append(path)
         if not valid:
             return
         self._gallery = valid
@@ -252,6 +279,7 @@ class MapDetailsDialog(QDialog):
             item = self.thumbs_row.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                widget.hide()
                 widget.deleteLater()
         self._thumb_labels = []
 
@@ -292,8 +320,9 @@ class MapDetailsDialog(QDialog):
         self._index = index
         pixmap = QPixmap(str(self._gallery[index]))
         if not pixmap.isNull():
-            self.big_preview.setPixmap(rounded_pixmap(pixmap, DETAILS_WIDTH, DETAILS_PREVIEW_HEIGHT, 0))
-            fade_swap(self.big_preview, duration=170)
+            self.big_preview.setPixmap(
+                pixmap.scaled(self._width, self._cover_height, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            )
         for position, thumb in enumerate(self._thumb_labels):
             border_color = COLORS["accent"] if position == index else "transparent"
             thumb.setStyleSheet(f"border: 2px solid {border_color};")

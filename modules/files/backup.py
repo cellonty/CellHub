@@ -303,7 +303,6 @@ class MapFileManager:
         return True
 
     def slot_owner(self, slot: str) -> dict | None:
-        """Карта, реально лежащая в слоте: совпадает и запись, и содержимое файла."""
         for info in self.get_all_maps():
             if info.get("active_slot") != slot:
                 continue
@@ -324,7 +323,6 @@ class MapFileManager:
         return owners
 
     def active_slots_by_map(self) -> dict[str, str]:
-        """id карты -> слот, но только если файл в слоте действительно её."""
         result: dict[str, str] = {}
         for info in self.get_all_maps():
             slot = info.get("active_slot")

@@ -183,6 +183,28 @@ auto restore off: after the game closes the map stays installed ("Custom map act
 auto restore on: after the game closes the original returns ("Original files intact")
 ```
 
+## Play together
+
+The **Room** button in the top bar opens a room dialog:
+
+- **Host**: press *Create room*. CellHub starts a small server and shows a four-letter code.
+- **Join**: enter the code. CellHub finds the host automatically on your network (works over
+  LAN and virtual LANs such as Radmin VPN) and lists the host's maps with their slots.
+- **Install maps**: the guest downloads the same map files from the host, verifies them by
+  SHA-1 and activates them into the same slots, so everyone loads the identical arena.
+
+Afterwards create a private match in the game as usual: custom maps only load in LAN/private
+matches where every player has the same file in the same slot.
+
+## 1.2.3 changes
+
+- Map page shows the real author with a link to the profile (was "Unknown"), taken from the
+  `/members/<name>` link on the source site.
+- Ratings are read from the rating widget: value, number of ratings and "No ratings yet" for maps
+  without votes. Half stars are no longer drawn as a glyph that many fonts lack; the numeric value
+  is always shown.
+- The map page has a minimum height, so the Download and Open buttons are never cut off.
+
 ## 1.2.2 changes
 
 - **Startup loading screen** with a real progress bar: the app opens on it and switches to the

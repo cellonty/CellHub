@@ -71,8 +71,8 @@ class PreviewCache:
     def _make_thumb(source: Path, target: Path) -> None:
         from PIL import Image
 
-        with Image.open(source) as image:
-            image = image.convert("RGB")
+        with Image.open(source) as handle:
+            image = handle.convert("RGB")
             image.thumbnail(THUMB_SIZE, Image.LANCZOS)
             image.save(target, "JPEG", quality=82)
 

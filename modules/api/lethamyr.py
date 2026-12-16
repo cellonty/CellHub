@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import asyncio
 import logging
@@ -83,7 +83,7 @@ class LethamyrSource:
                 return_exceptions=True,
             )
 
-            for page, batch in zip(window, fetched):
+            for page, batch in zip(window, fetched, strict=True):
                 if isinstance(batch, Exception) or not batch:
                     empty_streak += 1
                     if empty_streak >= 3:
@@ -374,12 +374,6 @@ class LethamyrSource:
         return files or None
 
     async def _fetch_payload(self, url: str, progress_callback, cancel_check) -> BytesIO | None:
-        """Скачать архив.
-
-        Часть карт Lethamyr лежит на Google Drive, который для крупных файлов
-        сначала отдаёт HTML-страницу подтверждения. Поэтому при HTML-ответе
-        переходим на прямой эндпоинт drive.usercontent.google.com.
-        """
         data, content_type, final_url = await self._stream(url, progress_callback, cancel_check)
         if data is None:
             return None

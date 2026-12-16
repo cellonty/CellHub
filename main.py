@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+import hashlib
+import json
 import logging
+import os
 import re
 import shutil
+import socket
 import sys
 import time
 from datetime import datetime
@@ -24,10 +28,27 @@ from modules.files.backup import SlotManager, MapFileManager, slot_display_name,
 from modules.files.game_paths import GamePathFinder
 from modules.files.preview_cache import PreviewCache
 from modules.process.monitor import ProcessMonitor
-from ui.animations import slide_in_dialog
 from ui.main_window import MainWindow
+from modules.room import (
+    ROOM_PORT,
+    RoomClient,
+    RoomServer,
+    build_manifest,
+    discover_host,
+    generate_code,
+    normalize_code,
+)
 from ui.widgets.map_details_dialog import MapDetailsDialog
+from ui.widgets.room_dialog import RoomDialog
 from ui.widgets.slot_dialog import SlotDialog
+
+def sha1_file(path: Path) -> str:
+    digest = hashlib.sha1()
+    with open(path, "rb") as handle:
+        while chunk := handle.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
 
 def configure_logging() -> None:
     handlers: list[logging.Handler] = []
@@ -67,6 +88,14 @@ class AsyncWorker(QObject):
     downloads_changed = Signal(list)
     catalog_progress = Signal(float, int, int)
     previews_ready = Signal()
+    library_ready = Signal()
+    room_ready = Signal(str)
+    room_found = Signal(dict)
+    room_error = Signal(str)
+    room_progress = Signal(str)
+    room_installed = Signal(int)
+    room_players = Signal(dict)
+    room_address = Signal(str)
     error_signal = Signal(str, str)
     success_signal = Signal(str)
     maps_loaded_signal = Signal(list)
@@ -122,6 +151,7 @@ class AppController(QObject):
         self.game_path: Path | None = None
         self._catalog: list[dict] = []
         self._catalog_loaded = False
+        self._catalog_loading = False
         self._last_publish = 0.0
         self._published_once = False
         self._download_limit: asyncio.Semaphore | None = None
@@ -129,6 +159,13 @@ class AppController(QObject):
         self._sort_by = "trending"
         self._pending_query = ""
         self._details_dialog: MapDetailsDialog | None = None
+        self._room_dialog: RoomDialog | None = None
+        self._room_server: RoomServer | None = None
+        self._room_address: tuple[str, int] | None = None
+        self._room_manifest: dict = {}
+        self._room_entries_list: list[dict] = []
+        self._room_code = ""
+        self._room_address_hint = ""
 
         self.window.workshop_tab.set_preview_lookup(
             lambda item: self.preview_cache.display_path(item.get("preview_url") or "")
@@ -157,10 +194,20 @@ class AppController(QObject):
         self.window.library_tab.delete_requested.connect(self._on_delete_requested)
         self.window.library_tab.restore_requested.connect(self._on_restore_requested)
         self.window.library_tab.import_requested.connect(self._on_import_requested)
+        self.window.library_tab.details_requested.connect(self._on_library_details_requested)
         self.window.settings_tab.saved.connect(self._on_settings_saved)
         self.window.downloads_bar.cancel_requested.connect(self._on_download_cancelled)
         self.window.downloads_bar.clear_requested.connect(self._on_downloads_cleared)
         self.worker.transfer_signal.connect(self._on_download_transfer)
+        self.worker.library_ready.connect(self._refresh_library)
+        self.worker.room_ready.connect(self._on_room_ready)
+        self.worker.room_found.connect(self._on_room_found)
+        self.worker.room_error.connect(self._on_room_error)
+        self.worker.room_progress.connect(self._on_room_progress)
+        self.worker.room_installed.connect(self._on_room_installed)
+        self.worker.room_players.connect(self._on_room_players)
+        self.worker.room_address.connect(self._on_room_address)
+        self.window.topbar.room_requested.connect(self._on_room_requested)
 
     def _initialize(self) -> None:
         found = GamePathFinder.find_epic_games_path()
@@ -172,6 +219,7 @@ class AppController(QObject):
 
         self.map_manager.rebuild_index()
         self._refresh_library()
+        self._repair_library_previews()
         self._refresh_protection_status()
         if self.game_path and self.process_monitor.is_rocket_league_running():
             if self.slots.customized_slots():
@@ -216,6 +264,9 @@ class AppController(QObject):
                 self._remote_search(query)
             return
 
+        if self._catalog_loading:
+            return
+        self._catalog_loading = True
         self._reload_catalog(query, sort_by)
 
     def _remote_search(self, query: str) -> None:
@@ -237,9 +288,45 @@ class AppController(QObject):
 
         self.worker.submit(run())
 
+    def _catalog_cache_path(self) -> Path:
+        return APP_DATA / "catalog_cache.json"
+
+    def _load_catalog_cache(self) -> dict | None:
+        path = self._catalog_cache_path()
+        if not path.exists():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict) or not data.get("bakkes") and not data.get("leth"):
+            return None
+        return data
+
+    def _save_catalog_cache(self, bakkes_items: list[dict], leth_items: list[dict]) -> None:
+        payload = {
+            "saved_at": datetime.now().isoformat(),
+            "bakkes": bakkes_items,
+            "leth": leth_items,
+        }
+        try:
+            path = self._catalog_cache_path()
+            temp = path.with_suffix(".tmp")
+            temp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            os.replace(temp, path)
+        except OSError as exc:
+            logger.debug("Catalog cache save failed: %s", exc)
+
+    @staticmethod
+    def _merge_by_id(cached: list[dict], fresh: list[dict]) -> list[dict]:
+        merged = {str(item.get("id")): item for item in cached if item.get("id")}
+        merged.update({str(item.get("id")): item for item in fresh if item.get("id")})
+        return list(merged.values())
+
     def _reload_catalog(self, query: str, sort_by: str) -> None:
         self._published_once = False
         state: dict[str, list[dict]] = {"bakkes": [], "leth": []}
+        cached = self._load_catalog_cache() or {}
         pages: dict[str, tuple[int, int]] = {"bakkes": (0, 1), "leth": (0, 1)}
         totals: dict[str, int | None] = {"bakkes": None, "leth": None}
         per_page = {"bakkes": 24, "leth": 16}
@@ -272,7 +359,6 @@ class AppController(QObject):
                     if not key:
                         continue
                     if key in index_by_name:
-                        # карта есть на нескольких сайтах — запоминаем все источники
                         entry = merged[index_by_name[key]]
                         sources = entry.setdefault("also_sources", [])
                         if item.get("source") not in sources and item.get("source") != entry.get("source"):
@@ -288,6 +374,19 @@ class AppController(QObject):
             self._catalog = merged
             self._catalog_loaded = True
             self.worker.maps_loaded_signal.emit(list(self._filtered()))
+
+        if cached.get("bakkes") or cached.get("leth"):
+            state["bakkes"] = list(cached.get("bakkes") or [])
+            state["leth"] = list(cached.get("leth") or [])
+            totals["bakkes"] = totals["bakkes"] or len(state["bakkes"])
+            totals["leth"] = totals["leth"] or len(state["leth"])
+            self._published_once = True
+            publish(force=True)
+            self.worker.catalog_progress.emit(
+                35.0,
+                len(state["bakkes"]) + len(state["leth"]),
+                len(state["bakkes"]) + len(state["leth"]),
+            )
 
         async def load() -> None:
             async def bakkes() -> None:
@@ -323,7 +422,13 @@ class AppController(QObject):
                 report_progress(name, page, total, total_items)
                 publish()
 
-            await asyncio.gather(bakkes(), lethamyr())
+            try:
+                await asyncio.gather(bakkes(), lethamyr())
+            finally:
+                self._catalog_loading = False
+            state["bakkes"] = self._merge_by_id(list(cached.get("bakkes") or []), state["bakkes"])
+            state["leth"] = self._merge_by_id(list(cached.get("leth") or []), state["leth"])
+            self._save_catalog_cache(state["bakkes"], state["leth"])
             publish(force=True)
             self.worker.catalog_progress.emit(100.0, len(self._catalog), len(self._catalog))
 
@@ -419,50 +524,55 @@ class AppController(QObject):
             def cancelled() -> bool:
                 return self.download_manager.is_cancelled(uid)
 
-            # не больше двух загрузок одновременно: иначе источник отвечает 429
             if self._download_limit is None:
                 self._download_limit = asyncio.Semaphore(MAX_CONCURRENT_DOWNLOADS)
             async with self._download_limit:
-                logger.info("Download started: %s (%s)", name, item_id)
-                self.worker.progress_signal.emit(uid, "preparing", 0.0)
-                files = None
-                info: dict = {}
-                map_dir = MAPS_DIR / item_id
-                source_error = ""
                 try:
-                    files, source_error, info = await self._download_direct(
-                        map_data, item_id, name, progress, cancelled
-                    )
-                except Exception as exc:
-                    logger.warning("Direct download failed: %s", exc)
-                    source_error = str(exc)
-
-                if files is None and not cancelled():
+                    logger.info("Download started: %s (%s)", name, item_id)
+                    self.worker.progress_signal.emit(uid, "preparing", 0.0)
+                    files = None
+                    info: dict = {}
+                    map_dir = MAPS_DIR / item_id
+                    source_error = ""
                     try:
-                        files, _, info, found_dir = await self._download_by_name(
-                            name, progress, cancelled
+                        files, source_error, info = await self._download_direct(
+                            map_data, item_id, name, progress, cancelled
                         )
-                        if found_dir is not None:
-                            map_dir = found_dir
                     except Exception as exc:
-                        logger.warning("Name-match download failed: %s", exc)
+                        logger.warning("Direct download failed: %s", exc)
+                        source_error = str(exc)
 
-                self.download_manager.set_inactive(uid)
+                    if files is None and not cancelled():
+                        try:
+                            files, _, info, found_dir = await self._download_by_name(
+                                name, progress, cancelled
+                            )
+                            if found_dir is not None:
+                                map_dir = found_dir
+                        except Exception as exc:
+                            logger.warning("Name-match download failed: %s", exc)
 
-                if cancelled():
-                    self.download_manager.update_progress(uid, 0.0, "cancelled")
-                    self.worker.progress_signal.emit(uid, "cancelled", 0.0)
-                    return
+                    if cancelled():
+                        self.download_manager.update_progress(uid, 0.0, "cancelled")
+                        self.worker.progress_signal.emit(uid, "cancelled", 0.0)
+                        return
 
-                if files is None:
-                    self.download_manager.update_progress(uid, 0.0, "error")
+                    if files is None:
+                        self.download_manager.update_progress(uid, 0.0, "error")
+                        self.window.workshop_tab.update_download_state(uid, 0, "error")
+                        message = source_error or tr("error.not_found_anywhere", name=name)
+                        self.worker.error_signal.emit(uid, message)
+                        return
+
+                    await self._save_downloaded_map(map_dir, info, map_data, name)
+                    self.worker.success_signal.emit(uid)
+                except Exception as exc:
+                    logger.exception("Download crashed: %s", exc)
+                    self.download_manager.update_progress(uid, 0.0, "error", error=str(exc))
                     self.window.workshop_tab.update_download_state(uid, 0, "error")
-                    message = source_error or tr("error.not_found_anywhere", name=name)
-                    self.worker.error_signal.emit(uid, message)
-                    return
-
-                await self._save_downloaded_map(map_dir, info, map_data, name)
-                self.worker.success_signal.emit(uid)
+                    self.worker.error_signal.emit(uid, tr("error.download_failed", name=name))
+                finally:
+                    self.download_manager.set_inactive(uid)
 
         self.worker.submit(download())
 
@@ -550,7 +660,7 @@ class AppController(QObject):
                 "downloaded_at": datetime.now().isoformat(),
             }
         )
-        preview_url = str(info.get("preview_url") or map_data.get("preview_url") or "")
+        preview_url = str(map_data.get("preview_url") or info.get("preview_url") or "")
         if preview_url:
             try:
                 async with aiohttp.ClientSession() as session:
@@ -562,18 +672,22 @@ class AppController(QObject):
         self.map_manager.save_map_info(map_dir.name, info)
 
     def _on_details_requested(self, uid: str) -> None:
-        map_data = self.window.workshop_tab.get_map(uid) or {}
+        map_data = self.window.workshop_tab.get_map(uid)
+        if map_data is None:
+            return
         item_id = str(map_data.get("id") or uid)
         preview_path = None
         preview_url = str(map_data.get("preview_url") or "")
         if preview_url:
-            preview_path = self.preview_cache.local_path(preview_url)
+            preview_path = self.preview_cache.local_path(preview_url) or self.preview_cache.display_path(preview_url)
 
         dialog = MapDetailsDialog(map_data, preview_path, self.window)
         dialog.download_requested.connect(self._on_download_requested)
-        dialog.show()
-        slide_in_dialog(dialog)
+        if self._details_dialog is not None:
+            self._details_dialog.close()
         self._details_dialog = dialog
+        dialog.finished.connect(lambda: self._clear_details(dialog))
+        dialog.open()
 
         async def load_details() -> None:
             details = await self._fetch_details(map_data, item_id)
@@ -588,16 +702,17 @@ class AppController(QObject):
             gallery: list[Path] = []
             if preview_path is not None:
                 gallery.append(preview_path)
-            if details.get("preview_url"):
+            cover_url = preview_url or str(details.get("preview_url") or "")
+            if cover_url:
                 try:
                     async with aiohttp.ClientSession() as session:
-                        cached = await self.preview_cache.fetch(session, str(details["preview_url"]))
-                    if cached is not None and cached not in gallery:
-                        gallery.append(cached)
+                        cached = await self.preview_cache.fetch(session, cover_url)
+                    if cached is not None:
+                        gallery = [cached]
                 except Exception as exc:
                     logger.debug("Details preview fetch failed: %s", exc)
             details["gallery_paths"] = gallery
-            self.worker.details_loaded_signal.emit(item_id, details)
+            self.worker.details_loaded_signal.emit(uid, details)
 
         self.worker.submit(load_details())
 
@@ -616,9 +731,9 @@ class AppController(QObject):
                         "id": item_id,
                         "name": info.get("name"),
                         "author": info.get("author"),
-                        "author_url": "",
-                        "rating": card_rating,
-                        "ratings_count": 0,
+                        "author_url": info.get("author_url", ""),
+                        "rating": float(info.get("rating") or card_rating),
+                        "ratings_count": int(info.get("ratings_count") or 0),
                         "preview_url": info.get("preview_url") or map_data.get("preview_url") or "",
                         "file_size": latest.get("file_size", ""),
                         "posted": info.get("created", ""),
@@ -669,9 +784,14 @@ class AppController(QObject):
 
         return html_module.escape(value or "").replace("\n", "<br>")
 
-    def _on_details_loaded(self, item_id: str, details: dict) -> None:
+    def _clear_details(self, dialog: MapDetailsDialog) -> None:
+        if self._details_dialog is dialog:
+            self._details_dialog = None
+        dialog.deleteLater()
+
+    def _on_details_loaded(self, uid: str, details: dict) -> None:
         dialog = self._details_dialog
-        if dialog is None or str(details.get("id") or item_id) != str(item_id):
+        if dialog is None or dialog.uid != uid:
             return
         dialog.populate(details)
         gallery = details.get("gallery_paths") or []
@@ -801,9 +921,6 @@ class AppController(QObject):
         dialog.slot_selected.connect(install)
         dialog.exec()
 
-    def _map_name_for_slot(self, slot: str) -> str | None:
-        return self.map_manager.active_owners().get(slot)
-
     def _on_delete_requested(self, item_id: str) -> None:
         if self.map_manager.delete_map(item_id):
             self._refresh_library()
@@ -898,6 +1015,320 @@ class AppController(QObject):
         else:
             logger.warning("Could not restore the original files on exit")
 
+    def _repair_library_previews(self) -> None:
+        broken = [
+            entry
+            for entry in self.map_manager.get_all_maps()
+            if "/og/" in str(entry.get("preview_url") or "")
+        ]
+        if not broken:
+            return
+
+        async def run() -> None:
+            repaired = 0
+            try:
+                async with aiohttp.ClientSession() as session, BakkesPluginsSource() as source:
+                    for entry in broken:
+                        item_id = str(entry.get("id"))
+                        info = await source.get_map_info(item_id)
+                        cover = str((info or {}).get("preview_url") or "")
+                        if not cover or "/og/" in cover:
+                            continue
+                        cached = await self.preview_cache.fetch(session, cover)
+                        if cached is None:
+                            continue
+                        shutil.copy2(cached, MAPS_DIR / item_id / "preview.jpg")
+                        entry["preview_url"] = cover
+                        self.map_manager.save_map_info(item_id, entry)
+                        repaired += 1
+            except Exception as exc:
+                logger.warning("Preview repair failed: %s", exc)
+            if repaired:
+                logger.info("Repaired %s library cover(s)", repaired)
+                self.worker.library_ready.emit()
+
+        self.worker.submit(run())
+
+    def _on_room_requested(self) -> None:
+        if self._room_dialog is None:
+            dialog = RoomDialog(self.window)
+            dialog.create_requested.connect(self._on_room_create)
+            dialog.join_requested.connect(self._on_room_join)
+            dialog.join_address_requested.connect(self._on_room_join_address)
+            dialog.install_requested.connect(self._on_room_install)
+            dialog.finished.connect(self._on_room_closed)
+            self._room_dialog = dialog
+        entries = self._room_entries()
+        self._room_entries_list = entries
+        self._room_dialog.set_host_maps(entries, self.slots.available_slots())
+        self._room_dialog.show()
+        self._room_dialog.raise_()
+
+    def _on_room_closed(self, *_args) -> None:
+        server = self._room_server
+        self._room_server = None
+        if server is not None:
+            async def stop() -> None:
+                await server.stop()
+
+            self.worker.submit(stop())
+
+    def _room_entries(self) -> list[dict]:
+        entries = []
+        for info in self.map_manager.get_all_maps():
+            item_id = str(info.get("id") or "")
+            files = []
+            for path in self.map_manager.map_files(item_id):
+                try:
+                    files.append((path.name, path.stat().st_size, sha1_file(path)))
+                except OSError:
+                    continue
+            if not files:
+                continue
+            preview = MAPS_DIR / item_id / "preview.jpg"
+            entries.append(
+                {
+                    "id": item_id,
+                    "name": str(info.get("name") or item_id),
+                    "author": str(info.get("author") or ""),
+                    "slot": str(info.get("active_slot") or ""),
+                    "files": files,
+                    "preview": preview.name if preview.exists() else "",
+                }
+            )
+        return entries
+
+    def _on_room_create(self) -> None:
+        by_id = {str(item.get("id")): item for item in self._room_entries_list}
+        selection = self._room_dialog.host_selection() if self._room_dialog else []
+        entries = []
+        for item_id, slot in selection:
+            item = by_id.get(item_id)
+            if item is None:
+                continue
+            chosen = dict(item)
+            if slot:
+                chosen["slot"] = slot
+            entries.append(chosen)
+        if not entries:
+            self._on_room_error(tr("room.pick_maps"))
+            return
+        manifest = build_manifest(entries)
+        for entry, item in zip(manifest["maps"], entries, strict=True):
+            entry["preview"] = item.get("preview", "")
+        code = generate_code()
+        server = RoomServer(
+            code,
+            manifest,
+            MAPS_DIR,
+            ready_callback=lambda ready: self.worker.room_players.emit(dict(ready)),
+        )
+        self._room_server = server
+
+        async def start() -> None:
+            try:
+                await server.start()
+            except OSError as exc:
+                logger.warning("Room start failed: %s", exc)
+                self.worker.room_error.emit(str(exc))
+                return
+            self.worker.room_ready.emit(code)
+            self.worker.room_address.emit(f"{server.address}:{server.port}")
+
+        self.worker.submit(start())
+
+    def _on_room_join(self, code: str) -> None:
+        dialog = self._room_dialog
+        if dialog is not None:
+            dialog.set_join_status(tr("room.searching"))
+
+        async def connect() -> None:
+            found = await discover_host(normalize_code(code))
+            if found is None:
+                self.worker.room_error.emit(tr("room.not_found"))
+                return
+            await self._open_room(found)
+
+        self.worker.submit(connect())
+
+    def _on_room_join_address(self, address: str) -> None:
+        host, _, port = address.partition(":")
+        host = host.strip()
+        if not host:
+            return
+        try:
+            port_number = int(port) if port.strip() else ROOM_PORT
+        except ValueError:
+            port_number = ROOM_PORT
+        if self._room_dialog is not None:
+            self._room_dialog.set_join_status(tr("room.searching"))
+
+        async def connect() -> None:
+            await self._open_room((host, port_number))
+
+        self.worker.submit(connect())
+
+    async def _open_room(self, address: tuple[str, int]) -> None:
+        async with RoomClient(*address) as client:
+            room = await client.fetch_room()
+        if not room:
+            self.worker.room_error.emit(tr("room.not_found"))
+            return
+        self._room_address = address
+        self.worker.room_found.emit(room)
+
+    def _on_room_install(self) -> None:
+        address = self._room_address
+        manifest = self._room_manifest
+        maps = list((manifest or {}).get("maps") or [])
+        if not address or not maps:
+            return
+        overrides = dict(self._room_dialog.join_selection()) if self._room_dialog else {}
+        maps = [entry for entry in maps if str(entry.get("id")) in overrides]
+        for entry in maps:
+            slot = overrides.get(str(entry.get("id")))
+            if slot:
+                entry["slot"] = slot
+        if not maps:
+            return
+        dialog = self._room_dialog
+        if dialog is not None:
+            dialog.set_installing(tr("room.installing", current=0, total=len(maps)))
+
+        async def install() -> None:
+            installed = 0
+            used_slots: set[str] = set()
+            for index, entry in enumerate(maps, start=1):
+                self.worker.room_progress.emit(
+                    tr("room.installing", current=index, total=len(maps))
+                )
+                map_dir = MAPS_DIR / str(entry.get("id"))
+                ok = True
+                async with RoomClient(*address) as client:
+                    for file_info in entry.get("files") or []:
+                        target = map_dir / str(file_info.get("name"))
+                        if not await client.download_file(
+                            str(entry.get("id")), str(file_info.get("name")), target
+                        ):
+                            ok = False
+                            break
+                    if ok and entry.get("preview"):
+                        await client.download_file(
+                            str(entry.get("id")),
+                            str(entry["preview"]),
+                            map_dir / "preview.jpg",
+                        )
+                if not ok:
+                    self.worker.room_error.emit(tr("room.install_failed", name=entry.get("name")))
+                    continue
+                self.map_manager.save_map_info(
+                    str(entry.get("id")),
+                    {
+                        "id": str(entry.get("id")),
+                        "name": entry.get("name"),
+                        "author": entry.get("author") or "Unknown",
+                        "downloaded_at": datetime.now().isoformat(),
+                    },
+                )
+                slot = str(entry.get("slot") or "")
+                available = [s for s in self.slots.available_slots() if s not in used_slots]
+                if not slot or slot in used_slots:
+                    slot = suggest_slot(str(entry.get("name") or ""), available) or ""
+                if slot:
+                    self.map_manager.activate_map(str(entry.get("id")), slot)
+                    used_slots.add(slot)
+                installed += 1
+            self.worker.room_installed.emit(installed)
+
+            if address and installed:
+                async with RoomClient(*address) as client:
+                    await client.send_ready(socket.gethostname(), "ready")
+
+        self.worker.submit(install())
+
+    def _on_room_ready(self, code: str) -> None:
+        self._room_code = code
+        if self._room_dialog is not None and self._room_address_hint:
+            self._room_dialog.set_host_code(code, self._room_address_hint)
+
+    def _on_room_address(self, address: str) -> None:
+        self._room_address_hint = address
+        if self._room_dialog is not None and self._room_code:
+            self._room_dialog.set_host_code(self._room_code, address)
+
+    def _on_room_players(self, players: dict) -> None:
+        if self._room_dialog is not None:
+            self._room_dialog.set_players(players)
+
+    def _on_room_error(self, message: str) -> None:
+        if self._room_dialog is None:
+            return
+        offer_address = message == tr("room.not_found")
+        self._room_dialog.set_join_status(message, offer_address=offer_address)
+        self._room_dialog.set_host_error(message)
+
+    def _on_room_found(self, room: dict) -> None:
+        self._room_manifest = room.get("manifest") or {}
+        maps = list(self._room_manifest.get("maps") or [])
+        owners = self.map_manager.active_owners()
+        for entry in maps:
+            slot = str(entry.get("slot") or "")
+            entry["slot_display"] = slot_display_name(slot) if slot else ""
+            entry["occupied"] = bool(slot) and slot in owners
+        if self._room_dialog is None:
+            return
+        self._room_dialog.set_join_status(tr("room.found", count=len(maps)))
+        self._room_dialog.set_room_maps(maps, self.slots.available_slots())
+
+    def _on_room_progress(self, text: str) -> None:
+        if self._room_dialog is not None:
+            self._room_dialog.set_join_status(text)
+
+    def _on_room_installed(self, count: int) -> None:
+        self._refresh_library()
+        self._refresh_protection_status()
+        if self._room_dialog is not None:
+            self._room_dialog.set_join_status(tr("room.installed", count=count))
+            self._room_dialog.reset_install()
+
+    def _on_library_details_requested(self, item_id: str) -> None:
+        info = self.map_manager.load_map_info(item_id)
+        if not info:
+            return
+        preview = MAPS_DIR / item_id / "preview.jpg"
+        map_data = {
+            "id": item_id,
+            "uid": f"library-{item_id}",
+            "name": str(info.get("name") or item_id),
+            "author": str(info.get("author") or ""),
+            "source": "library",
+            "url": str(info.get("url") or ""),
+        }
+        dialog = MapDetailsDialog(map_data, preview if preview.exists() else None, self.window)
+        if self._details_dialog is not None:
+            self._details_dialog.close()
+        self._details_dialog = dialog
+        dialog.finished.connect(lambda: self._clear_details(dialog))
+        dialog.populate(
+            {
+                "id": item_id,
+                "name": map_data["name"],
+                "author": map_data["author"],
+                "author_url": str(info.get("author_url") or ""),
+                "rating": float(info.get("rating") or 0),
+                "ratings_count": int(info.get("ratings_count") or 0),
+                "file_size": str(info.get("file_size") or ""),
+                "posted": "",
+                "updated": str(info.get("downloaded_at") or "")[:10],
+                "subscribers": int(info.get("downloads") or 0),
+                "tags": [],
+                "description_html": self._escape_description(info.get("description")),
+                "url": map_data["url"],
+            }
+        )
+        dialog.set_downloaded()
+        dialog.open()
+
     def _refresh_library(self) -> None:
         active = self.map_manager.active_slots_by_map()
         maps = []
@@ -959,7 +1390,7 @@ class AppController(QObject):
 def restart_application() -> None:
     import os
 
-    os.execv(sys.executable, [sys.executable] + sys.argv)
+    os.execv(sys.executable, [sys.executable] + sys.argv[1:])
 
 
 def load_settings() -> dict:
@@ -1018,7 +1449,6 @@ def main() -> None:
     exit_code = app.exec()
     thread.quit()
     if not thread.wait(3000):
-        # не даём процессу остаться висеть в фоне после закрытия окна
         logger.warning("Worker thread did not stop in time, terminating")
         thread.terminate()
         thread.wait(2000)

@@ -6,7 +6,6 @@ from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QStackedWidget, QVBoxLay
 
 from config import resource_path
 from i18n import tr
-from ui.animations import fade_in
 from ui.styles import STYLES
 from ui.widgets.downloads_bar import DownloadsBar
 from ui.widgets.library_tab import LibraryTab
@@ -84,15 +83,16 @@ class MainWindow(QMainWindow):
     def finish_loading(self) -> None:
         if self.content_stack.currentWidget() is self.loading_screen:
             self.content_stack.setCurrentWidget(self.stacked)
-            fade_in(self.stacked, duration=220)
 
     def _switch_to(self, widget, button) -> None:
         if self.stacked.currentWidget() is widget:
             return
         self.stacked.setCurrentWidget(widget)
         self.sidebar.set_active(button)
-        fade_in(widget, duration=180)
         self.topbar.setVisible(widget is not self.settings_tab)
+        self.topbar.search_input.setVisible(widget is self.workshop_tab)
+        self.topbar.sort_combo.setVisible(widget is self.workshop_tab)
+        self.topbar.room_btn.setVisible(widget is self.workshop_tab)
 
     def show_workshop_tab(self) -> None:
         self._switch_to(self.workshop_tab, self.sidebar.workshop_btn)

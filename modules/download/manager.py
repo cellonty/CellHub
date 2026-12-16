@@ -11,7 +11,12 @@ class DownloadManager:
         self._cancelled: set[str] = set()
 
     def add_download(self, item_id: str, name: str) -> bool:
-        if item_id in self.downloads:
+        existing = self.downloads.get(item_id)
+        if existing is not None and existing.get("status") not in (
+            "completed",
+            "error",
+            "cancelled",
+        ):
             return False
         self._cancelled.discard(item_id)
         self.downloads[item_id] = {

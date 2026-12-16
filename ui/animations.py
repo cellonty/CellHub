@@ -12,7 +12,7 @@ def _keep(widget: QWidget, effect, animation) -> None:
     store = getattr(widget, "_animations", None)
     if store is None:
         store = []
-        setattr(widget, "_animations", store)
+        widget._animations = store
     store.append(effect)
     store.append(animation)
 

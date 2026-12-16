@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 from config import COLORS
 from i18n import tr
 from modules.files.backup import slot_display_name
+from ui.styles import STYLES
 
 DIALOG_STYLES = f"""
 QDialog {{ background-color: {COLORS['bg_main']}; }}
@@ -39,8 +40,9 @@ class SlotDialog(QDialog):
         self._states = states
         self._suggested = suggested
         self.setWindowTitle(tr("slots.title"))
+        self.resize(640, 560)
         self.setMinimumWidth(560)
-        self.setStyleSheet(DIALOG_STYLES)
+        self.setStyleSheet(DIALOG_STYLES + STYLES)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 18, 20, 18)
@@ -98,13 +100,16 @@ class SlotDialog(QDialog):
             tone = "warn"
 
         row = QWidget()
+        row.setObjectName("slotRow")
         row.setStyleSheet(
-            f"background-color: {COLORS['bg_card']}; border-radius: 8px;"
+            f"#slotRow {{ background-color: {COLORS['bg_card']}; border-radius: 10px;"
+            f" border: 1px solid {COLORS['accent']}; }}"
             if slot == self._suggested
-            else f"background-color: {COLORS['bg_sidebar']}; border-radius: 8px;"
+            else f"#slotRow {{ background-color: {COLORS['bg_sidebar']}; border-radius: 10px;"
+            f" border: 1px solid #262C37; }}"
         )
         layout = QHBoxLayout(row)
-        layout.setContentsMargins(14, 8, 12, 8)
+        layout.setContentsMargins(14, 10, 12, 10)
         layout.setSpacing(12)
 
         text = QVBoxLayout()
