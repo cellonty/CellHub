@@ -16,7 +16,6 @@ class TopBar(QWidget):
     search_changed = Signal(str)
     sort_changed = Signal(str)
     play_requested = Signal()
-    room_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -51,19 +50,6 @@ class TopBar(QWidget):
         self.status_badge = QLabel()
         self.status_badge.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.status_badge)
-
-        self.room_btn = QPushButton(tr("room.open_button"))
-        self.room_btn.setMinimumHeight(36)
-        self.room_btn.setCursor(Qt.PointingHandCursor)
-        self.room_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {COLORS['bg_card']}; color: {COLORS['text_primary']};"
-            f" border: 1px solid #333A47; border-radius: 8px; padding: 8px 16px;"
-            " font-size: 13px; font-weight: 600; }"
-            f"QPushButton:hover {{ background-color: {COLORS['bg_hover']};"
-            f" border-color: {COLORS['accent']}; }}"
-        )
-        self.room_btn.clicked.connect(self.room_requested.emit)
-        layout.addWidget(self.room_btn)
 
         self.play_btn = QPushButton(tr("play.button"))
         self.play_btn.setMinimumHeight(36)

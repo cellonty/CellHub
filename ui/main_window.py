@@ -92,7 +92,6 @@ class MainWindow(QMainWindow):
         self.topbar.setVisible(widget is not self.settings_tab)
         self.topbar.search_input.setVisible(widget is self.workshop_tab)
         self.topbar.sort_combo.setVisible(widget is self.workshop_tab)
-        self.topbar.room_btn.setVisible(widget is self.workshop_tab)
 
     def show_workshop_tab(self) -> None:
         self._switch_to(self.workshop_tab, self.sidebar.workshop_btn)

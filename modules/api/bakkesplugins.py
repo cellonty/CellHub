@@ -58,9 +58,16 @@ class BakkesPluginsSource:
                 ) as response:
                     if response.status == 200:
                         return await response.text()
-                    if response.status != 429:
-                        logger.warning("modifyapp HTTP %s for %s", response.status, url)
-                        return None
+                    if response.status == 429:
+                        retry_after = response.headers.get("Retry-After", "")
+                        wait = 5.0
+                        if retry_after.isdigit():
+                            wait = min(float(retry_after), 15.0)
+                        logger.warning("modifyapp rate limit, waiting %.0fs", wait)
+                        await asyncio.sleep(wait)
+                        continue
+                    logger.warning("modifyapp HTTP %s for %s", response.status, url)
+                    return None
             except (aiohttp.ClientError, TimeoutError) as exc:
                 logger.warning("modifyapp request failed: %s", exc)
                 return None
@@ -89,12 +96,13 @@ class BakkesPluginsSource:
             if cancel_check is not None and cancel_check():
                 break
             url = MAPS_URL if page == 1 else f"{MAPS_URL}?page={page}"
-            html = await self._get_text(url)
+            html = await self._get_text(url, attempts=1)
             if not html:
                 empty_streak += 1
-                if empty_streak >= 3:
+                if empty_streak >= 2:
+                    logger.warning("modifyapp is not responding, keeping the cached catalog")
                     break
-                await asyncio.sleep(1.5 * empty_streak)
+                await asyncio.sleep(3)
                 continue
 
             soup = BeautifulSoup(html, "html.parser")
@@ -116,6 +124,7 @@ class BakkesPluginsSource:
                 )
             if len(results) >= limit:
                 break
+            await asyncio.sleep(1.0)
         return results[:limit]
 
     @staticmethod

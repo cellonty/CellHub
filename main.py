@@ -8,7 +8,6 @@ import logging
 import os
 import re
 import shutil
-import socket
 import sys
 import time
 from datetime import datetime
@@ -29,17 +28,7 @@ from modules.files.game_paths import GamePathFinder
 from modules.files.preview_cache import PreviewCache
 from modules.process.monitor import ProcessMonitor
 from ui.main_window import MainWindow
-from modules.room import (
-    ROOM_PORT,
-    RoomClient,
-    RoomServer,
-    build_manifest,
-    discover_host,
-    generate_code,
-    normalize_code,
-)
 from ui.widgets.map_details_dialog import MapDetailsDialog
-from ui.widgets.room_dialog import RoomDialog
 from ui.widgets.slot_dialog import SlotDialog
 
 def sha1_file(path: Path) -> str:
@@ -89,13 +78,6 @@ class AsyncWorker(QObject):
     catalog_progress = Signal(float, int, int)
     previews_ready = Signal()
     library_ready = Signal()
-    room_ready = Signal(str)
-    room_found = Signal(dict)
-    room_error = Signal(str)
-    room_progress = Signal(str)
-    room_installed = Signal(int)
-    room_players = Signal(dict)
-    room_address = Signal(str)
     error_signal = Signal(str, str)
     success_signal = Signal(str)
     maps_loaded_signal = Signal(list)
@@ -159,13 +141,6 @@ class AppController(QObject):
         self._sort_by = "trending"
         self._pending_query = ""
         self._details_dialog: MapDetailsDialog | None = None
-        self._room_dialog: RoomDialog | None = None
-        self._room_server: RoomServer | None = None
-        self._room_address: tuple[str, int] | None = None
-        self._room_manifest: dict = {}
-        self._room_entries_list: list[dict] = []
-        self._room_code = ""
-        self._room_address_hint = ""
 
         self.window.workshop_tab.set_preview_lookup(
             lambda item: self.preview_cache.display_path(item.get("preview_url") or "")
@@ -200,14 +175,6 @@ class AppController(QObject):
         self.window.downloads_bar.clear_requested.connect(self._on_downloads_cleared)
         self.worker.transfer_signal.connect(self._on_download_transfer)
         self.worker.library_ready.connect(self._refresh_library)
-        self.worker.room_ready.connect(self._on_room_ready)
-        self.worker.room_found.connect(self._on_room_found)
-        self.worker.room_error.connect(self._on_room_error)
-        self.worker.room_progress.connect(self._on_room_progress)
-        self.worker.room_installed.connect(self._on_room_installed)
-        self.worker.room_players.connect(self._on_room_players)
-        self.worker.room_address.connect(self._on_room_address)
-        self.window.topbar.room_requested.connect(self._on_room_requested)
 
     def _initialize(self) -> None:
         found = GamePathFinder.find_epic_games_path()
@@ -1048,248 +1015,6 @@ class AppController(QObject):
                 self.worker.library_ready.emit()
 
         self.worker.submit(run())
-
-    def _on_room_requested(self) -> None:
-        if self._room_dialog is None:
-            dialog = RoomDialog(self.window)
-            dialog.create_requested.connect(self._on_room_create)
-            dialog.join_requested.connect(self._on_room_join)
-            dialog.join_address_requested.connect(self._on_room_join_address)
-            dialog.install_requested.connect(self._on_room_install)
-            dialog.finished.connect(self._on_room_closed)
-            self._room_dialog = dialog
-        entries = self._room_entries()
-        self._room_entries_list = entries
-        self._room_dialog.set_host_maps(entries, self.slots.available_slots())
-        self._room_dialog.show()
-        self._room_dialog.raise_()
-
-    def _on_room_closed(self, *_args) -> None:
-        server = self._room_server
-        self._room_server = None
-        if server is not None:
-            async def stop() -> None:
-                await server.stop()
-
-            self.worker.submit(stop())
-
-    def _room_entries(self) -> list[dict]:
-        entries = []
-        for info in self.map_manager.get_all_maps():
-            item_id = str(info.get("id") or "")
-            files = []
-            for path in self.map_manager.map_files(item_id):
-                try:
-                    files.append((path.name, path.stat().st_size, sha1_file(path)))
-                except OSError:
-                    continue
-            if not files:
-                continue
-            preview = MAPS_DIR / item_id / "preview.jpg"
-            entries.append(
-                {
-                    "id": item_id,
-                    "name": str(info.get("name") or item_id),
-                    "author": str(info.get("author") or ""),
-                    "slot": str(info.get("active_slot") or ""),
-                    "files": files,
-                    "preview": preview.name if preview.exists() else "",
-                }
-            )
-        return entries
-
-    def _on_room_create(self) -> None:
-        by_id = {str(item.get("id")): item for item in self._room_entries_list}
-        selection = self._room_dialog.host_selection() if self._room_dialog else []
-        entries = []
-        for item_id, slot in selection:
-            item = by_id.get(item_id)
-            if item is None:
-                continue
-            chosen = dict(item)
-            if slot:
-                chosen["slot"] = slot
-            entries.append(chosen)
-        if not entries:
-            self._on_room_error(tr("room.pick_maps"))
-            return
-        manifest = build_manifest(entries)
-        for entry, item in zip(manifest["maps"], entries, strict=True):
-            entry["preview"] = item.get("preview", "")
-        code = generate_code()
-        server = RoomServer(
-            code,
-            manifest,
-            MAPS_DIR,
-            ready_callback=lambda ready: self.worker.room_players.emit(dict(ready)),
-        )
-        self._room_server = server
-
-        async def start() -> None:
-            try:
-                await server.start()
-            except OSError as exc:
-                logger.warning("Room start failed: %s", exc)
-                self.worker.room_error.emit(str(exc))
-                return
-            self.worker.room_ready.emit(code)
-            self.worker.room_address.emit(f"{server.address}:{server.port}")
-
-        self.worker.submit(start())
-
-    def _on_room_join(self, code: str) -> None:
-        dialog = self._room_dialog
-        if dialog is not None:
-            dialog.set_join_status(tr("room.searching"))
-
-        async def connect() -> None:
-            found = await discover_host(normalize_code(code))
-            if found is None:
-                self.worker.room_error.emit(tr("room.not_found"))
-                return
-            await self._open_room(found)
-
-        self.worker.submit(connect())
-
-    def _on_room_join_address(self, address: str) -> None:
-        host, _, port = address.partition(":")
-        host = host.strip()
-        if not host:
-            return
-        try:
-            port_number = int(port) if port.strip() else ROOM_PORT
-        except ValueError:
-            port_number = ROOM_PORT
-        if self._room_dialog is not None:
-            self._room_dialog.set_join_status(tr("room.searching"))
-
-        async def connect() -> None:
-            await self._open_room((host, port_number))
-
-        self.worker.submit(connect())
-
-    async def _open_room(self, address: tuple[str, int]) -> None:
-        async with RoomClient(*address) as client:
-            room = await client.fetch_room()
-        if not room:
-            self.worker.room_error.emit(tr("room.not_found"))
-            return
-        self._room_address = address
-        self.worker.room_found.emit(room)
-
-    def _on_room_install(self) -> None:
-        address = self._room_address
-        manifest = self._room_manifest
-        maps = list((manifest or {}).get("maps") or [])
-        if not address or not maps:
-            return
-        overrides = dict(self._room_dialog.join_selection()) if self._room_dialog else {}
-        maps = [entry for entry in maps if str(entry.get("id")) in overrides]
-        for entry in maps:
-            slot = overrides.get(str(entry.get("id")))
-            if slot:
-                entry["slot"] = slot
-        if not maps:
-            return
-        dialog = self._room_dialog
-        if dialog is not None:
-            dialog.set_installing(tr("room.installing", current=0, total=len(maps)))
-
-        async def install() -> None:
-            installed = 0
-            used_slots: set[str] = set()
-            for index, entry in enumerate(maps, start=1):
-                self.worker.room_progress.emit(
-                    tr("room.installing", current=index, total=len(maps))
-                )
-                map_dir = MAPS_DIR / str(entry.get("id"))
-                ok = True
-                async with RoomClient(*address) as client:
-                    for file_info in entry.get("files") or []:
-                        target = map_dir / str(file_info.get("name"))
-                        if not await client.download_file(
-                            str(entry.get("id")), str(file_info.get("name")), target
-                        ):
-                            ok = False
-                            break
-                    if ok and entry.get("preview"):
-                        await client.download_file(
-                            str(entry.get("id")),
-                            str(entry["preview"]),
-                            map_dir / "preview.jpg",
-                        )
-                if not ok:
-                    self.worker.room_error.emit(tr("room.install_failed", name=entry.get("name")))
-                    continue
-                self.map_manager.save_map_info(
-                    str(entry.get("id")),
-                    {
-                        "id": str(entry.get("id")),
-                        "name": entry.get("name"),
-                        "author": entry.get("author") or "Unknown",
-                        "downloaded_at": datetime.now().isoformat(),
-                    },
-                )
-                slot = str(entry.get("slot") or "")
-                available = [s for s in self.slots.available_slots() if s not in used_slots]
-                if not slot or slot in used_slots:
-                    slot = suggest_slot(str(entry.get("name") or ""), available) or ""
-                if slot:
-                    self.map_manager.activate_map(str(entry.get("id")), slot)
-                    used_slots.add(slot)
-                installed += 1
-            self.worker.room_installed.emit(installed)
-
-            if address and installed:
-                async with RoomClient(*address) as client:
-                    await client.send_ready(socket.gethostname(), "ready")
-
-        self.worker.submit(install())
-
-    def _on_room_ready(self, code: str) -> None:
-        self._room_code = code
-        if self._room_dialog is not None and self._room_address_hint:
-            self._room_dialog.set_host_code(code, self._room_address_hint)
-
-    def _on_room_address(self, address: str) -> None:
-        self._room_address_hint = address
-        if self._room_dialog is not None and self._room_code:
-            self._room_dialog.set_host_code(self._room_code, address)
-
-    def _on_room_players(self, players: dict) -> None:
-        if self._room_dialog is not None:
-            self._room_dialog.set_players(players)
-
-    def _on_room_error(self, message: str) -> None:
-        if self._room_dialog is None:
-            return
-        offer_address = message == tr("room.not_found")
-        self._room_dialog.set_join_status(message, offer_address=offer_address)
-        self._room_dialog.set_host_error(message)
-
-    def _on_room_found(self, room: dict) -> None:
-        self._room_manifest = room.get("manifest") or {}
-        maps = list(self._room_manifest.get("maps") or [])
-        owners = self.map_manager.active_owners()
-        for entry in maps:
-            slot = str(entry.get("slot") or "")
-            entry["slot_display"] = slot_display_name(slot) if slot else ""
-            entry["occupied"] = bool(slot) and slot in owners
-        if self._room_dialog is None:
-            return
-        self._room_dialog.set_join_status(tr("room.found", count=len(maps)))
-        self._room_dialog.set_room_maps(maps, self.slots.available_slots())
-
-    def _on_room_progress(self, text: str) -> None:
-        if self._room_dialog is not None:
-            self._room_dialog.set_join_status(text)
-
-    def _on_room_installed(self, count: int) -> None:
-        self._refresh_library()
-        self._refresh_protection_status()
-        if self._room_dialog is not None:
-            self._room_dialog.set_join_status(tr("room.installed", count=count))
-            self._room_dialog.reset_install()
 
     def _on_library_details_requested(self, item_id: str) -> None:
         info = self.map_manager.load_map_info(item_id)
