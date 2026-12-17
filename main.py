@@ -178,12 +178,18 @@ class AppController(QObject):
         self.worker.library_ready.connect(self._refresh_library)
 
     def _initialize(self) -> None:
-        found = GamePathFinder.find_epic_games_path()
-        if found:
-            self._set_game_root(found)
-            self.window.settings_tab.set_game_path(str(found))
-            logger.info("Game path found: %s", found)
-            self._persist_setting("game_path", str(found))
+        stored = str(storage.load_settings(SETTINGS_FILE).get("game_path") or "")
+        if stored and GamePathFinder.validate_game_path(stored):
+            self._set_game_root(Path(stored))
+            self.window.settings_tab.set_game_path(stored)
+            logger.info("Using saved game path: %s", stored)
+        else:
+            found = GamePathFinder.find_epic_games_path()
+            if found:
+                self._set_game_root(found)
+                self.window.settings_tab.set_game_path(str(found))
+                logger.info("Game path found: %s", found)
+                self._persist_setting("game_path", str(found))
 
         self.map_manager.rebuild_index()
         self._refresh_library()
