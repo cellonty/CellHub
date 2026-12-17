@@ -196,7 +196,6 @@ auto restore on: after the game closes the original returns ("Original files int
   scan runs as a last resort.
 - **Windows installer** (Inno Setup): installs into `C:\Program Files\CellHub`, creates shortcuts
   and registers an uninstaller. Releases now ship an installer instead of a bare executable.
-- The **room** feature was removed.
 - The catalog is cached on disk and refreshed at most every 6 hours, so the source site is not
   asked for every page on every launch, with 1 s pauses between pages and a wait on HTTP 429.
 - Map page shows the real author with a link to the profile (was "Unknown"), taken from the
