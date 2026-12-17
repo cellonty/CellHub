@@ -9,6 +9,7 @@ from i18n import tr
 from ui.styles import STYLES
 from ui.widgets.downloads_bar import DownloadsBar
 from ui.widgets.library_tab import LibraryTab
+from ui.widgets.help_tab import HelpTab
 from ui.widgets.loading_screen import LoadingScreen
 from ui.widgets.settings_tab import SettingsTab
 from ui.widgets.sidebar import Sidebar
@@ -31,11 +32,13 @@ class MainWindow(QMainWindow):
         self.topbar = TopBar()
         self.workshop_tab = WorkshopTab()
         self.library_tab = LibraryTab()
+        self.help_tab = HelpTab()
         self.settings_tab = SettingsTab()
 
         self.stacked = QStackedWidget()
         self.stacked.addWidget(self.workshop_tab)
         self.stacked.addWidget(self.library_tab)
+        self.stacked.addWidget(self.help_tab)
         self.stacked.addWidget(self.settings_tab)
 
         self.loading_screen = LoadingScreen()
@@ -67,6 +70,7 @@ class MainWindow(QMainWindow):
 
         self.sidebar.workshop_btn.clicked.connect(self.show_workshop_tab)
         self.sidebar.library_btn.clicked.connect(self.show_library_tab)
+        self.sidebar.help_btn.clicked.connect(self.show_help_tab)
         self.sidebar.settings_btn.clicked.connect(self.show_settings_tab)
         self.show_workshop_tab()
 
@@ -98,6 +102,9 @@ class MainWindow(QMainWindow):
 
     def show_library_tab(self) -> None:
         self._switch_to(self.library_tab, self.sidebar.library_btn)
+
+    def show_help_tab(self) -> None:
+        self._switch_to(self.help_tab, self.sidebar.help_btn)
 
     def show_settings_tab(self) -> None:
         self._switch_to(self.settings_tab, self.sidebar.settings_btn)

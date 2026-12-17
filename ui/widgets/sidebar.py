@@ -85,8 +85,9 @@ class Sidebar(QWidget):
         )
         self.workshop_btn = self._nav_button(tr("nav.workshop"), nav_style)
         self.library_btn = self._nav_button(tr("nav.library"), nav_style)
+        self.help_btn = self._nav_button(tr("nav.help"), nav_style)
         self.settings_btn = self._nav_button(tr("nav.settings"), nav_style)
-        for button in (self.workshop_btn, self.library_btn, self.settings_btn):
+        for button in (self.workshop_btn, self.library_btn, self.help_btn, self.settings_btn):
             layout.addWidget(button)
 
         layout.addStretch()
@@ -115,7 +116,7 @@ class Sidebar(QWidget):
         return button
 
     def set_active(self, button: QPushButton) -> None:
-        for candidate in (self.workshop_btn, self.library_btn, self.settings_btn):
+        for candidate in (self.workshop_btn, self.library_btn, self.help_btn, self.settings_btn):
             candidate.setProperty("active", candidate is button)
             candidate.style().unpolish(candidate)
             candidate.style().polish(candidate)
