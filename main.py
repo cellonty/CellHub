@@ -66,6 +66,7 @@ logger = logging.getLogger(__name__)
 
 SETTINGS_FILE = APP_DATA / "settings.json"
 GAME_START_TIMEOUT = 150
+CATALOG_CACHE_TTL = 6 * 3600
 MAX_CONCURRENT_DOWNLOADS = 2
 SORT_KEYS = ("popular", "new", "rating", "downloads")
 SORT_VALUES = ("trending", "new", "rating", "downloads")
@@ -350,10 +351,18 @@ class AppController(QObject):
             self._published_once = True
             publish(force=True)
             self.worker.catalog_progress.emit(
-                35.0,
+                100.0,
                 len(state["bakkes"]) + len(state["leth"]),
                 len(state["bakkes"]) + len(state["leth"]),
             )
+            try:
+                age = datetime.now() - datetime.fromisoformat(str(cached.get("saved_at") or ""))
+                fresh = age.total_seconds() < CATALOG_CACHE_TTL
+            except ValueError:
+                fresh = False
+            if fresh:
+                logger.info("Using cached catalog, %s maps", len(self._catalog))
+                return
 
         async def load() -> None:
             async def bakkes() -> None:
