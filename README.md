@@ -20,8 +20,10 @@ Stack: **Python 3.10+ / PySide6**, `aiohttp` + `BeautifulSoup4`, `psutil`, `Pill
 
 ### Ready-to-use build (no Python needed)
 
-Download `CellHub.exe` from the [Releases](../../releases) page and run it. Windows may show
-SmartScreen once because the file is not code-signed: *More info → Run anyway*.
+Download `CellHubSetup-x.y.z.exe` from the [Releases](../../releases) page and run it. The installer
+puts CellHub into `C:\Program Files\CellHub` (UAC will ask for permission), creates Start menu
+shortcuts and registers an uninstaller in *Apps & features*. Windows may show SmartScreen once
+because the file is not code-signed: *More info → Run anyway*.
 
 ### From source
 
@@ -40,13 +42,14 @@ python main.py
 Dependency versions are not pinned, so pip picks builds compatible with your Python
 (tested on Python 3.14 with PySide6 6.12.1).
 
-### Build the executable yourself
+### Build the installer yourself
 
 ```bat
 build.bat
 ```
 
-Produces `dist\CellHub.exe` (single file, ~72 MB) with PyInstaller.
+The build script creates the PyInstaller bundle and then compiles `installer.iss` with Inno Setup,
+producing `installer_output\CellHubSetup-x.y.z.exe`. Inno Setup 6 must be installed.
 
 ## Map sources
 
@@ -183,21 +186,19 @@ auto restore off: after the game closes the map stays installed ("Custom map act
 auto restore on: after the game closes the original returns ("Original files intact")
 ```
 
-## Play together
-
-The **Room** button in the top bar opens a room dialog:
-
-- **Host**: press *Create room*. CellHub starts a small server and shows a four-letter code.
-- **Join**: enter the code. CellHub finds the host automatically on your network (works over
-  LAN and virtual LANs such as Radmin VPN) and lists the host's maps with their slots.
-- **Install maps**: the guest downloads the same map files from the host, verifies them by
-  SHA-1 and activates them into the same slots, so everyone loads the identical arena.
-
-Afterwards create a private match in the game as usual: custom maps only load in LAN/private
-matches where every player has the same file in the same slot.
-
 ## 1.2.3 changes
 
+- **Help tab** with a searchable FAQ (how to play with friends, common errors, where files are
+  stored), translated with the rest of the interface.
+- Saving settings asks whether to **restart now or later** so the new settings take effect.
+- **Game folder detection** improved: the saved path is no longer overwritten by autodetection,
+  Steam libraries are searched too, common folders on every drive are checked and a time-limited
+  scan runs as a last resort.
+- **Windows installer** (Inno Setup): installs into `C:\Program Files\CellHub`, creates shortcuts
+  and registers an uninstaller. Releases now ship an installer instead of a bare executable.
+- The **room** feature was removed.
+- The catalog is cached on disk and refreshed at most every 6 hours, so the source site is not
+  asked for every page on every launch, with 1 s pauses between pages and a wait on HTTP 429.
 - Map page shows the real author with a link to the profile (was "Unknown"), taken from the
   `/members/<name>` link on the source site.
 - Ratings are read from the rating widget: value, number of ratings and "No ratings yet" for maps

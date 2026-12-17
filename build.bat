@@ -5,7 +5,7 @@ cd /d "%~dp0"
 
 echo.
 echo ==========================================
-echo   CellHub - Build executable
+echo   CellHub - Build installer
 echo ==========================================
 echo.
 
@@ -17,10 +17,9 @@ if errorlevel 1 (
     echo [1/3] PyInstaller already installed
 )
 
-echo [2/3] Building CellHub.exe ...
+echo [2/3] Building the application bundle ...
 python -m PyInstaller ^
-    --noconfirm --clean --onefile --windowed ^
-    --runtime-tmpdir . ^
+    --noconfirm --clean --onedir --windowed ^
     --name CellHub ^
     --icon assets/logo.ico ^
     --version-file version_info.txt ^
@@ -40,7 +39,26 @@ if errorlevel 1 (
     exit /b 1
 )
 
+set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
+if not exist "%ISCC%" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
+if not exist "%ISCC%" set "ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
+if not exist "%ISCC%" (
+    echo.
+    echo [ERROR] Inno Setup 6 was not found. Install it from https://jrsoftware.org/isdl.php
+    pause
+    exit /b 1
+)
+
+echo [3/3] Compiling the installer ...
+"%ISCC%" installer.iss
+if errorlevel 1 (
+    echo.
+    echo [ERROR] Installer compilation failed.
+    pause
+    exit /b 1
+)
+
 echo.
-echo [3/3] Done: dist\CellHub.exe
+echo Done: installer_output\CellHubSetup-1.2.3.exe
 echo.
 pause
