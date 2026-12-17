@@ -953,8 +953,18 @@ class AppController(QObject):
         if path_text and GamePathFinder.validate_game_path(path_text):
             self._set_game_root(Path(path_text))
             self._refresh_protection_status()
-        if self.window.settings_tab.get_language() != get_language():
-            self.window.settings_tab.set_language(get_language())
+        self._offer_restart()
+
+    def _offer_restart(self) -> None:
+        box = QMessageBox(self.window)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle(tr("settings.restart.title"))
+        box.setText(tr("settings.restart.text"))
+        restart_btn = box.addButton(tr("settings.restart.now"), QMessageBox.AcceptRole)
+        box.addButton(tr("settings.restart.later"), QMessageBox.RejectRole)
+        box.exec()
+        if box.clickedButton() is restart_btn:
+            restart_application()
 
     def _start_process_monitoring(self) -> None:
         async def monitor() -> None:

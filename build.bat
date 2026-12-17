@@ -20,8 +20,10 @@ if errorlevel 1 (
 echo [2/3] Building CellHub.exe ...
 python -m PyInstaller ^
     --noconfirm --clean --onefile --windowed ^
+    --runtime-tmpdir . ^
     --name CellHub ^
     --icon assets/logo.ico ^
+    --version-file version_info.txt ^
     --add-data "assets;assets" ^
     --exclude-module PySide6.QtWebEngineCore ^
     --exclude-module PySide6.QtWebEngineWidgets ^

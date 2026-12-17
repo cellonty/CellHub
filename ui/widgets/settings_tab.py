@@ -204,4 +204,3 @@ class SettingsTab(QWidget):
             )
             return
         self.saved.emit()
-        QMessageBox.information(self, tr("settings.saved.title"), tr("settings.saved.text"))
