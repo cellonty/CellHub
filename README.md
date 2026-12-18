@@ -177,8 +177,20 @@ immediately while loading continues in the background.
 ## In-app updates
 
 Settings -> About -> Check for updates, or the Update badge in the sidebar when a newer GitHub
-release is found at startup. CellHub downloads the installer from the release, runs it silently
-and restarts. A release needs an installer asset attached for the update to work.
+release is found at startup. CellHub downloads the update package, verifies its SHA-256 checksum
+and size, unpacks it safely, replaces the application files after closing and starts the new
+version automatically. If the install folder is not writable, the attached installer is run
+silently instead (also with a checksum check) and CellHub restarts automatically.
+
+Release assets used by the updater:
+
+- `CellHubUpdate-<version>.zip` - the application bundle to install directly;
+- `CellHubUpdate-<version>.zip.sha256` and `CellHubSetup-<version>.exe.sha256` - checksums
+  (GitHub's asset `digest` field is accepted as well);
+- `CellHubSetup-<version>.exe` - installer for fresh installs and as the fallback.
+
+`tools/package_update.py` creates the ZIP and checksum files; `build.bat` runs it as the last
+build step. A release without a checksum is refused by the updater.
 
 ## Language
 

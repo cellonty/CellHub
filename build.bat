@@ -58,7 +58,17 @@ if errorlevel 1 (
     exit /b 1
 )
 
+echo [4/4] Packaging the in-app update archive ...
+python tools\package_update.py 1.2.4
+if errorlevel 1 (
+    echo.
+    echo [ERROR] Update package creation failed.
+    pause
+    exit /b 1
+)
+
 echo.
 echo Done: installer_output\CellHubSetup-1.2.4.exe
+echo Update: installer_output\CellHubUpdate-1.2.4.zip
 echo.
 pause

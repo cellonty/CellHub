@@ -46,7 +46,6 @@ def sha1_file(path: Path) -> str:
 def configure_logging() -> None:
     handlers: list[logging.Handler] = []
     candidates = [APP_DATA / "app.log"]
-    import tempfile
 
     candidates.append(Path(tempfile.gettempdir()) / "CellHub" / "app.log")
     for path in candidates:
@@ -159,6 +158,7 @@ class AppController(QObject):
         self._update_info: dict | None = None
         self._update_dialog: UpdateDialog | None = None
         self._update_checking = False
+        self._update_kind = ""
 
         self.window.workshop_tab.set_preview_lookup(
             lambda item: self.preview_cache.display_path(item.get("preview_url") or "")
@@ -1343,11 +1343,42 @@ class AppController(QObject):
         dialog = self._update_dialog
         if info is None or dialog is None:
             return
-        url = str(info.get("asset_url") or "")
-        if not url:
-            dialog.set_error(tr("update.no_asset"))
+        asset: dict | None = None
+        kind = ""
+        if str(info.get("kind")) == "package":
+            directory = updater.install_directory()
+            if directory is not None and updater.can_write_directory(directory):
+                asset = {
+                    "name": info.get("asset_name"),
+                    "url": info.get("asset_url"),
+                    "size": info.get("asset_size"),
+                    "sha256": info.get("asset_sha256"),
+                }
+                kind = "package"
+            else:
+                fallback = info.get("installer") or {}
+                if fallback.get("url") and fallback.get("sha256"):
+                    asset = fallback
+                    kind = "installer"
+        elif str(info.get("kind")) == "installer":
+            asset = {
+                "name": info.get("asset_name"),
+                "url": info.get("asset_url"),
+                "size": info.get("asset_size"),
+                "sha256": info.get("asset_sha256"),
+            }
+            kind = "installer"
+        if asset is None or not str(asset.get("url") or ""):
+            dialog.set_error(tr("update.direct_unavailable"))
             return
-        target = Path(tempfile.gettempdir()) / f"CellHubSetup-{info.get('version')}.exe"
+        sha256 = str(asset.get("sha256") or "")
+        if not updater.normalize_sha256(sha256):
+            dialog.set_error(tr("update.checksum_missing"))
+            return
+        self._update_kind = kind
+        version = str(info.get("version") or "update")
+        safe_name = Path(str(asset.get("name") or "update.bin")).name
+        target = updater.updates_directory() / version / safe_name
         dialog.install_btn.setEnabled(False)
         dialog.set_progress(0.0, tr("update.downloading", percent=0))
 
@@ -1357,8 +1388,27 @@ class AppController(QObject):
                     percent, tr("update.downloading", percent=int(percent))
                 )
 
-            ok = await updater.download_installer(url, target, progress_callback=progress)
-            self.worker.update_downloaded.emit(ok, str(target))
+            ok, error = await updater.download_asset(
+                str(asset.get("url") or ""),
+                target,
+                sha256,
+                int(asset.get("size") or 0),
+                progress_callback=progress,
+            )
+            if not ok:
+                self.worker.update_downloaded.emit(False, error)
+                return
+            if kind == "package":
+                self.worker.update_progress.emit(100.0, tr("update.verifying"))
+                try:
+                    root = await asyncio.to_thread(updater.prepare_update, target, version)
+                except Exception as exc:
+                    logger.warning("Update package rejected: %s", exc)
+                    self.worker.update_downloaded.emit(False, "package")
+                    return
+                self.worker.update_downloaded.emit(True, str(root))
+            else:
+                self.worker.update_downloaded.emit(True, str(target))
 
         self.worker.submit(run())
 
@@ -1366,14 +1416,41 @@ class AppController(QObject):
         if self._update_dialog is not None:
             self._update_dialog.set_progress(percent, text)
 
-    def _on_update_downloaded(self, ok: bool, installer_path: str) -> None:
+    @staticmethod
+    def _update_error_text(code: str) -> str:
+        mapping = {
+            "checksum_missing": "update.checksum_missing",
+            "checksum": "update.checksum_failed",
+            "package": "update.package_failed",
+            "size": "update.size_failed",
+        }
+        key = mapping.get(code)
+        return tr(key) if key else tr("update.download_failed")
+
+    def _on_update_downloaded(self, ok: bool, payload: str) -> None:
         dialog = self._update_dialog
         if not ok:
             if dialog is not None:
-                dialog.set_error(tr("update.download_failed"))
+                dialog.set_error(self._update_error_text(payload))
             return
-        restart_exe = Path(sys.executable) if getattr(sys, "frozen", False) else None
-        if not updater.launch_installer(Path(installer_path), restart_exe):
+        if self._update_kind == "package":
+            directory = updater.install_directory()
+            if directory is None or not updater.can_write_directory(directory):
+                if dialog is not None:
+                    dialog.set_error(tr("update.install_failed"))
+                return
+            started = updater.launch_package_apply(
+                Path(payload),
+                directory,
+                parent_pid=os.getpid(),
+                log_path=updater.updates_directory() / "apply.log",
+            )
+        else:
+            restart_exe = Path(sys.executable) if getattr(sys, "frozen", False) else None
+            started = updater.launch_installer(
+                Path(payload), restart_exe, parent_pid=os.getpid()
+            )
+        if not started:
             if dialog is not None:
                 dialog.set_error(tr("update.install_failed"))
             return

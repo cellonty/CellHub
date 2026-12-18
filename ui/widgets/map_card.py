@@ -198,6 +198,8 @@ class MapCard(QFrame):
         self.setMouseTracking(True)
         self._button_widgets: list[tuple[QPushButton, str, str | None]] = []
         self._badge_key = "badge_workshop"
+        self._extra_badge_key = ""
+        self.secondary_badge: QLabel | None = None
         self._build()
         self.apply_styles()
 
@@ -213,6 +215,22 @@ class MapCard(QFrame):
             " border-radius: 7px; padding: 3px 9px; font-size: 9px; font-weight: 800;"
             " letter-spacing: 0.7px;"
         )
+        self.source_badge.ensurePolished()
+        self.source_badge.adjustSize()
+        self.source_badge.move(10, 10)
+        if self.secondary_badge is not None:
+            self.secondary_badge.setStyleSheet(
+                f"background-color: {COLORS[self._extra_badge_key]}; color: {COLORS['badge_text']};"
+                " border-radius: 7px; padding: 3px 9px; font-size: 9px; font-weight: 800;"
+                " letter-spacing: 0.7px;"
+            )
+            self.secondary_badge.ensurePolished()
+            self.secondary_badge.adjustSize()
+            x = self.source_badge.x() + self.source_badge.width() + 6
+            if x + self.secondary_badge.width() > self._card_width - 46:
+                self.secondary_badge.move(10, 10 + self.source_badge.height() + 5)
+            else:
+                self.secondary_badge.move(x, 10)
         for button, kind, _icon_name in self._button_widgets:
             button.setStyleSheet(button_style(kind))
         self.progress_bar.setStyleSheet(
@@ -293,9 +311,12 @@ class MapCard(QFrame):
         badge_text, badge_key = SOURCE_BADGES.get(source, SOURCE_BADGES["workshop"])
         self._badge_key = badge_key
         for extra in (self.map_data.get("also_sources") or [])[:1]:
-            extra_label, _extra_key = SOURCE_BADGES.get(str(extra), ("", ""))
-            if extra_label:
-                badge_text = f"{badge_text}·{extra_label}"
+            extra_label, extra_key = SOURCE_BADGES.get(str(extra), ("", ""))
+            if extra_label and extra_key != badge_key:
+                self._extra_badge_key = extra_key
+                self.secondary_badge = QLabel(extra_label, self.preview)
+                self.secondary_badge.setObjectName("secondarySourceBadge")
+                break
         self.source_badge = QLabel(badge_text, self.preview)
         self.source_badge.adjustSize()
         self.source_badge.move(10, 10)
