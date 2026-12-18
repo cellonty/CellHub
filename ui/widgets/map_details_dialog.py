@@ -21,7 +21,7 @@ from ui.icons import icon, icon_size, image_tag
 from ui.styles import build_styles
 from ui.widgets.map_card import format_count, rounded_pixmap
 
-DETAILS_WIDTH = 1120
+DETAILS_WIDTH = 860
 THUMB_WIDTH = 128
 THUMB_HEIGHT = 72
 
@@ -154,8 +154,8 @@ class MapDetailsDialog(QDialog):
         self.setWindowTitle(str(self.map_data.get("name") or ""))
         screen = parent.screen() if parent is not None else self.screen()
         area = screen.availableGeometry()
-        self._width = max(720, area.width() - 48)
-        self._cover_height = min(560, self._width * 9 // 16, area.height() * 2 // 5)
+        self._width = min(DETAILS_WIDTH, max(720, area.width() - 48))
+        self._cover_height = min(420, self._width * 9 // 16, area.height() * 2 // 5)
         self.setFixedWidth(self._width)
         self.setStyleSheet(build_styles() + build_details_styles())
         self._build(preview_path)
