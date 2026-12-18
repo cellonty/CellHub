@@ -118,7 +118,7 @@ class HelpTab(QWidget):
         self._entries: list[FaqEntry] = []
         self._section_labels: list[tuple[QLabel, list[FaqEntry]]] = []
         self._build()
-        self.refresh_theme()
+        self.setStyleSheet(build_help_styles())
 
     def _build(self) -> None:
         layout = QVBoxLayout(self)
@@ -170,9 +170,6 @@ class HelpTab(QWidget):
 
         scroll.setWidget(container)
         layout.addWidget(scroll, 1)
-
-    def refresh_theme(self) -> None:
-        self.setStyleSheet(build_help_styles())
 
     def _apply_filter(self) -> None:
         query = self.search_input.text().strip().lower()

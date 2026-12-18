@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Callable
 
 from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -106,7 +106,52 @@ def build_card_styles() -> str:
     font-size: 10px;
     font-weight: 700;
 }}
+QPushButton#favoriteButton {{
+    background-color: rgba(10, 12, 18, 0.55);
+    color: #FFFFFF;
+    border: 1px solid rgba(255, 255, 255, 0.20);
+    border-radius: 15px;
+    padding: 0;
+    font-size: 15px;
+}}
+QPushButton#favoriteButton:hover {{
+    background-color: rgba(10, 12, 18, 0.80);
+    border-color: rgba(255, 255, 255, 0.45);
+}}
+QPushButton#favoriteButton:checked {{
+    background-color: rgba(255, 107, 129, 0.25);
+    border-color: {c['error']};
+    color: {c['error']};
+}}
 """
+
+
+class PreviewLabel(QLabel):
+    def __init__(self, width: int, height: int, parent: QWidget | None = None):
+        super().__init__(parent)
+        self._preview_size = (width, height)
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        path = QPainterPath()
+        radius = RADIUS
+        width, height = self.width(), self.height()
+        path.moveTo(radius, 0)
+        path.lineTo(width - radius, 0)
+        path.quadTo(width, 0, width, radius)
+        path.lineTo(width, height)
+        path.lineTo(0, height)
+        path.lineTo(0, radius)
+        path.quadTo(0, 0, radius, 0)
+        path.closeSubpath()
+        painter.setClipPath(path)
+        gradient = QLinearGradient(0, height * 0.5, 0, height)
+        gradient.setColorAt(0.0, QColor(0, 0, 0, 0))
+        gradient.setColorAt(1.0, QColor(0, 0, 0, 150))
+        painter.fillRect(self.rect(), gradient)
+        painter.end()
 
 
 def button_style(kind: str) -> str:
@@ -141,6 +186,7 @@ def make_button(text: str, kind: str) -> QPushButton:
 
 class MapCard(QFrame):
     open_details = Signal(str)
+    favorite_toggled = Signal(str)
 
     def __init__(
         self,
@@ -149,9 +195,11 @@ class MapCard(QFrame):
         buttons: list[tuple[str, str, Callable[[], None]]] | None = None,
         parent: QWidget | None = None,
         card_width: int | None = None,
+        favorite: bool = False,
     ):
         super().__init__(parent)
         self.map_data = map_data
+        self._favorite = bool(favorite)
         self._card_width = max(240, int(card_width or CARD_WIDTH))
         self._preview_height = round(self._card_width / PREVIEW_ASPECT)
         self._preview_path = preview_path
@@ -170,9 +218,9 @@ class MapCard(QFrame):
         self._button_widgets: list[tuple[QPushButton, str]] = []
         self._badge_key = "badge_workshop"
         self._build()
-        self.refresh_theme()
+        self.apply_styles()
 
-    def refresh_theme(self) -> None:
+    def apply_styles(self) -> None:
         self.setStyleSheet(build_card_styles())
         self.preview.setStyleSheet(
             f"background-color: {COLORS['card_image_bg']}; border-top-left-radius: {RADIUS}px;"
@@ -244,7 +292,7 @@ class MapCard(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        self.preview = QLabel()
+        self.preview = PreviewLabel(self._card_width, height)
         self.preview.setFixedSize(self._card_width, height)
         self.preview.setAlignment(Qt.AlignCenter)
         self._render_preview()
@@ -332,9 +380,31 @@ class MapCard(QFrame):
         self.downloaded_badge.adjustSize()
         self.downloaded_badge.move(10, height - self.downloaded_badge.height() - 10)
 
+        self.favorite_btn = QPushButton("", self.preview)
+        self.favorite_btn.setObjectName("favoriteButton")
+        self.favorite_btn.setCheckable(True)
+        self.favorite_btn.setCursor(Qt.PointingHandCursor)
+        self.favorite_btn.setFixedSize(30, 30)
+        self.favorite_btn.setToolTip(tr("card.favorite"))
+        self.favorite_btn.move(self._card_width - 40, 10)
+        self.favorite_btn.clicked.connect(self._on_favorite_clicked)
+        self.set_favorite(self._favorite)
+
     def set_preview(self, preview_path: Path | None) -> None:
         self._preview_path = preview_path
         self._render_preview()
+
+    def set_favorite(self, favorite: bool) -> None:
+        self._favorite = bool(favorite)
+        self.favorite_btn.blockSignals(True)
+        self.favorite_btn.setChecked(bool(favorite))
+        self.favorite_btn.setText("♥" if favorite else "♡")
+        self.favorite_btn.blockSignals(False)
+
+    def _on_favorite_clicked(self, checked: bool) -> None:
+        self._favorite = bool(checked)
+        self.favorite_btn.setText("♥" if checked else "♡")
+        self.favorite_toggled.emit(str(self.map_data.get("uid") or self.map_data.get("id") or ""))
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.LeftButton:

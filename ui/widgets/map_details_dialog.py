@@ -99,6 +99,24 @@ QPushButton#detailsPrimary:disabled {{
     background-color: {c['bg_hover']};
     color: {c['text_muted']};
 }}
+QPushButton#detailsFavorite {{
+    background-color: transparent;
+    color: {c['text_secondary']};
+    border: 1px solid {c['border_strong']};
+    border-radius: 10px;
+    padding: 10px 16px;
+    font-size: 13px;
+    font-weight: 600;
+}}
+QPushButton#detailsFavorite:hover {{
+    border-color: {c['error']};
+    color: {c['error']};
+}}
+QPushButton#detailsFavorite:checked {{
+    background-color: {c['error_soft']};
+    border-color: {c['error']};
+    color: {c['error']};
+}}
 #pageFooter {{
     background-color: {c['bg_sidebar']};
     border-top: 1px solid {c['border']};
@@ -108,6 +126,7 @@ QPushButton#detailsPrimary:disabled {{
 
 class MapDetailsDialog(QDialog):
     download_requested = Signal(str, str)
+    favorite_toggled = Signal(str)
 
     def __init__(self, map_data: dict, preview_path: Path | None = None, parent: QWidget | None = None):
         super().__init__(parent)
@@ -207,6 +226,14 @@ class MapDetailsDialog(QDialog):
         buttons = QHBoxLayout(footer)
         buttons.setContentsMargins(26, 12, 26, 12)
         buttons.setSpacing(10)
+
+        self.favorite_btn = QPushButton("♡  " + tr("favorite.button"))
+        self.favorite_btn.setObjectName("detailsFavorite")
+        self.favorite_btn.setCheckable(True)
+        self.favorite_btn.setMinimumHeight(42)
+        self.favorite_btn.setCursor(Qt.PointingHandCursor)
+        self.favorite_btn.clicked.connect(self._on_favorite_clicked)
+        buttons.addWidget(self.favorite_btn)
 
         self.download_btn = QPushButton(tr("card.download"))
         self.download_btn.setObjectName("detailsPrimary")
@@ -370,6 +397,19 @@ class MapDetailsDialog(QDialog):
     def set_downloaded(self) -> None:
         self.download_btn.setEnabled(False)
         self.download_btn.setText(tr("card.in_library"))
+
+    def set_favorite(self, favorite: bool) -> None:
+        self.favorite_btn.blockSignals(True)
+        self.favorite_btn.setChecked(bool(favorite))
+        self.favorite_btn.setText(("♥  " if favorite else "♡  ") + tr("favorite.button"))
+        self.favorite_btn.blockSignals(False)
+
+    def set_favorite_visible(self, visible: bool) -> None:
+        self.favorite_btn.setVisible(visible)
+
+    def _on_favorite_clicked(self, checked: bool) -> None:
+        self.favorite_btn.setText(("♥  " if checked else "♡  ") + tr("favorite.button"))
+        self.favorite_toggled.emit(self.uid)
 
     def _make_thumb_handler(self, index: int):
         def handler(event):

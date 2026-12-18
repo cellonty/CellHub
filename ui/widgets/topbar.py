@@ -9,14 +9,21 @@ from ui.animations import fade_in, pulse
 
 
 def sort_options() -> list[str]:
-    return [tr("sort.popular"), tr("sort.new"), tr("sort.rating"), tr("sort.downloads")]
+    return [
+        tr("sort.popular"),
+        tr("sort.new"),
+        tr("sort.rating"),
+        tr("sort.downloads"),
+        tr("sort.name"),
+    ]
 
 
 def build_topbar_styles() -> str:
     c = COLORS
     return f"""
 #topbar {{
-    background-color: {c['bg_sidebar']};
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 {c['bg_sidebar']}, stop:1 #131823);
     border-bottom: 1px solid {c['border']};
 }}
 #pageTitle {{
@@ -39,7 +46,8 @@ QComboBox#sortCombo {{
     padding: 0 14px;
 }}
 QPushButton#playButton {{
-    background-color: {c['accent']};
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 {c['accent_hover']}, stop:1 {c['accent']});
     color: {c['on_accent']};
     border: none;
     border-radius: 10px;
@@ -47,7 +55,10 @@ QPushButton#playButton {{
     font-size: 13px;
     font-weight: 700;
 }}
-QPushButton#playButton:hover {{ background-color: {c['accent_hover']}; }}
+QPushButton#playButton:hover {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #8FBBFF, stop:1 {c['accent_hover']});
+}}
 QPushButton#playButton:disabled {{
     background-color: {c['bg_hover']};
     color: {c['text_muted']};
@@ -69,7 +80,8 @@ class TopBar(QWidget):
         self._status_text = ""
         self._status_tone = "success"
         self._build()
-        self.refresh_theme()
+        self.setStyleSheet(build_topbar_styles())
+        self._apply_status_style(animate=False)
 
     def _build(self) -> None:
         layout = QHBoxLayout(self)
@@ -116,10 +128,6 @@ class TopBar(QWidget):
         self.play_btn.clicked.connect(self.play_requested.emit)
         layout.addWidget(self.play_btn)
 
-        self._apply_status_style(animate=False)
-
-    def refresh_theme(self) -> None:
-        self.setStyleSheet(build_topbar_styles())
         self._apply_status_style(animate=False)
 
     def set_page(self, title: str, subtitle: str) -> None:

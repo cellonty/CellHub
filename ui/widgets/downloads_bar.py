@@ -258,9 +258,6 @@ class DownloadsBar(QWidget):
         self.scroll.setWidget(self.list_container)
         root.addWidget(self.scroll, 1)
 
-    def refresh_theme(self) -> None:
-        self.setStyleSheet(build_downloads_styles())
-
     def toggle(self) -> None:
         self._expanded = not self._expanded
         self.setFixedHeight(EXPANDED_HEIGHT if self._expanded else COLLAPSED_HEIGHT)

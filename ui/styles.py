@@ -25,7 +25,8 @@ QLabel {{
 }}
 
 QPushButton {{
-    background-color: {c['accent']};
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 {c['accent_hover']}, stop:1 {c['accent']});
     color: {c['on_accent']};
     border: 1px solid transparent;
     border-radius: 10px;
@@ -33,8 +34,11 @@ QPushButton {{
     font-weight: 650;
     font-size: 13px;
 }}
-QPushButton:hover {{ background-color: {c['accent_hover']}; }}
-QPushButton:pressed {{ background-color: {c['accent_pressed']}; }}
+QPushButton:hover {{
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 #8FBBFF, stop:1 {c['accent_hover']});
+}}
+QPushButton:pressed {{ background: {c['accent_pressed']}; }}
 QPushButton:disabled {{ background-color: {c['bg_hover']}; color: {c['text_muted']}; }}
 QPushButton:focus {{ outline: none; }}
 

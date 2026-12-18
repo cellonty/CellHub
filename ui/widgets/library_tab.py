@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QRadialGradient
 from PySide6.QtWidgets import (
     QFileDialog,
     QGridLayout,
@@ -17,8 +18,12 @@ from PySide6.QtWidgets import (
 
 from config import COLORS
 from i18n import tr
+from ui.animations import fade_in
 from ui.widgets.map_card import MapCard
 from ui.widgets.workshop_tab import GRID_SPACING, grid_metrics
+
+MAX_ANIMATED_CARDS = 8
+ANIMATION_STEP = 22
 
 
 def build_library_styles() -> str:
@@ -57,12 +62,27 @@ class LibraryTab(QWidget):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("libraryPage")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self._maps: list[dict] = []
         self._maps_dir: Path | None = None
         self._columns = 0
         self._card_width = 0
         self._build()
-        self.refresh_theme()
+        self.setStyleSheet(build_library_styles())
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        glow = QColor(COLORS["accent"])
+        glow.setAlpha(24)
+        transparent = QColor(glow)
+        transparent.setAlpha(0)
+        gradient = QRadialGradient(QPointF(0, 0), max(self.width() * 0.9, 640.0))
+        gradient.setColorAt(0.0, glow)
+        gradient.setColorAt(1.0, transparent)
+        painter.fillRect(self.rect(), gradient)
+        painter.end()
 
     def _build(self) -> None:
         layout = QVBoxLayout(self)
@@ -126,14 +146,6 @@ class LibraryTab(QWidget):
         bottom.addWidget(self.restore_btn)
         self.footer = footer
         layout.addWidget(footer)
-
-    def refresh_theme(self) -> None:
-        self.setStyleSheet(build_library_styles())
-        for index in range(self.grid.count()):
-            widget = self.grid.itemAt(index).widget()
-            refresh = getattr(widget, "refresh_theme", None)
-            if refresh is not None:
-                refresh()
 
     def _pick_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -207,6 +219,8 @@ class LibraryTab(QWidget):
             )
             card.open_details.connect(lambda _uid, i=item_id: self.details_requested.emit(i))
             self.grid.addWidget(card, index // columns, index % columns, Qt.AlignTop)
+            if index < MAX_ANIMATED_CARDS:
+                fade_in(card, duration=220, delay=index * ANIMATION_STEP)
 
     def _confirm_delete(self, item_id: str) -> None:
         answer = QMessageBox.question(

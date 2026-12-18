@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -13,6 +13,7 @@ from modules.storage import APP_VERSION
 NAV_ITEMS = (
     ("workshop_btn", "nav.workshop", "▦"),
     ("library_btn", "nav.library", "▤"),
+    ("history_btn", "nav.history", "◷"),
     ("help_btn", "nav.help", "?"),
     ("settings_btn", "nav.settings", "⚙"),
 )
@@ -22,7 +23,8 @@ def build_sidebar_styles() -> str:
     c = COLORS
     return f"""
 #sidebar {{
-    background-color: {c['bg_sidebar']};
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 {c['bg_sidebar']}, stop:0.55 {c['bg_sidebar']}, stop:1 {c['bg_main']});
     border-right: 1px solid {c['border']};
 }}
 #brandTitle {{
@@ -36,7 +38,8 @@ def build_sidebar_styles() -> str:
     font-size: 11px;
 }}
 #brandLogo {{
-    background-color: {c['bg_card']};
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 {c['bg_card_alt']}, stop:1 {c['bg_card']});
     border: 1px solid {c['border']};
     border-radius: 12px;
 }}
@@ -49,7 +52,7 @@ def build_sidebar_styles() -> str:
 QPushButton#navButton {{
     background-color: transparent;
     color: {c['text_secondary']};
-    border: none;
+    border: 1px solid transparent;
     border-radius: 10px;
     padding: 11px 14px;
     text-align: left;
@@ -61,8 +64,11 @@ QPushButton#navButton:hover {{
     color: {c['text_primary']};
 }}
 QPushButton#navButton[active="true"] {{
-    background-color: {c['accent_soft']};
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 {c['accent_soft']}, stop:1 rgba(0, 0, 0, 0));
     color: {c['link']};
+    border: 1px solid {c['border_strong']};
+    border-left: 3px solid {c['accent']};
 }}
 #versionChip {{
     background-color: {c['bg_card']};
@@ -73,17 +79,33 @@ QPushButton#navButton[active="true"] {{
     font-weight: 600;
     padding: 5px 10px;
 }}
+QPushButton#updateBadge {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 {c['accent_hover']}, stop:1 {c['accent']});
+    color: {c['on_accent']};
+    border: none;
+    border-radius: 8px;
+    padding: 6px 12px;
+    font-size: 11px;
+    font-weight: 700;
+}}
+QPushButton#updateBadge:hover {{
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #7FB2FF, stop:1 {c['accent_hover']});
+}}
 """
 
 
 class Sidebar(QWidget):
+    update_requested = Signal()
+
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("sidebar")
         self.setFixedWidth(232)
         self.setAttribute(Qt.WA_StyledBackground, True)
         self._build()
-        self.refresh_theme()
+        self.setStyleSheet(build_sidebar_styles())
 
     def _build(self) -> None:
         layout = QVBoxLayout(self)
@@ -143,16 +165,23 @@ class Sidebar(QWidget):
 
         footer = QHBoxLayout()
         footer.setContentsMargins(16, 10, 16, 16)
+        footer.setSpacing(8)
         version = QLabel(f"v{APP_VERSION}")
         version.setObjectName("versionChip")
         footer.addWidget(version)
         footer.addStretch()
+        self.update_btn = QPushButton(tr("update.badge"))
+        self.update_btn.setObjectName("updateBadge")
+        self.update_btn.setCursor(Qt.PointingHandCursor)
+        self.update_btn.hide()
+        self.update_btn.clicked.connect(self.update_requested.emit)
+        footer.addWidget(self.update_btn)
         layout.addLayout(footer)
 
         self.workshop_btn.setProperty("active", True)
 
-    def refresh_theme(self) -> None:
-        self.setStyleSheet(build_sidebar_styles())
+    def set_update_available(self, available: bool) -> None:
+        self.update_btn.setVisible(available)
 
     @staticmethod
     def _logo_path() -> Path | None:

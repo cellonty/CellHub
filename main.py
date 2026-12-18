@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
@@ -18,18 +19,20 @@ from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from config import APP_DATA, BACKUP_DIR, MAPS_DIR
-from modules import storage
+from modules import storage, updater
 from i18n import DEFAULT_LANGUAGE, get_language, set_language, tr
 from modules.api.bakkesplugins import BakkesPluginsSource
 from modules.api.lethamyr import LethamyrSource
 from modules.download.manager import DownloadManager
+from modules.favorites import FavoritesStore
+from modules.history import DownloadHistory
 from modules.files.backup import SlotManager, MapFileManager, slot_display_name, suggest_slot
 from modules.files.game_paths import GamePathFinder
 from modules.files.preview_cache import PreviewCache
 from modules.process.monitor import ProcessMonitor
 from ui.main_window import MainWindow
-from ui.theme import DEFAULT_THEME, apply_theme as apply_theme_palette
 from ui.widgets.map_details_dialog import MapDetailsDialog
+from ui.widgets.update_dialog import UpdateDialog
 from ui.widgets.slot_dialog import SlotDialog
 
 def sha1_file(path: Path) -> str:
@@ -69,7 +72,7 @@ SETTINGS_FILE = APP_DATA / "settings.json"
 GAME_START_TIMEOUT = 150
 CATALOG_CACHE_TTL = 6 * 3600
 MAX_CONCURRENT_DOWNLOADS = 2
-SORT_VALUES = ("trending", "new", "rating", "downloads")
+SORT_VALUES = ("trending", "new", "rating", "downloads", "name")
 
 
 class AsyncWorker(QObject):
@@ -82,6 +85,9 @@ class AsyncWorker(QObject):
     success_signal = Signal(str)
     maps_loaded_signal = Signal(list)
     details_loaded_signal = Signal(str, object)
+    update_checked = Signal(object, bool)
+    update_progress = Signal(float, str)
+    update_downloaded = Signal(bool, str)
 
     def __init__(self):
         super().__init__()
@@ -145,6 +151,14 @@ class AppController(QObject):
         self._sort_by = "trending"
         self._pending_query = ""
         self._details_dialog: MapDetailsDialog | None = None
+        self.favorites = FavoritesStore(APP_DATA / "favorites.json")
+        self.history = DownloadHistory(APP_DATA / "history.json")
+        self._filter_source = "all"
+        self._filter_favorites = False
+        self._filter_library = False
+        self._update_info: dict | None = None
+        self._update_dialog: UpdateDialog | None = None
+        self._update_checking = False
 
         self.window.workshop_tab.set_preview_lookup(
             lambda item: self.preview_cache.display_path(item.get("preview_url") or "")
@@ -179,6 +193,17 @@ class AppController(QObject):
         self.window.downloads_bar.clear_requested.connect(self._on_downloads_cleared)
         self.worker.transfer_signal.connect(self._on_download_transfer)
         self.worker.library_ready.connect(self._refresh_library)
+        self.worker.update_checked.connect(self._on_update_checked)
+        self.worker.update_progress.connect(self._on_update_progress)
+        self.worker.update_downloaded.connect(self._on_update_downloaded)
+        self.window.workshop_tab.favorite_toggled.connect(self._on_favorite_toggled)
+        self.window.workshop_tab.source_changed.connect(self._on_source_filter_changed)
+        self.window.workshop_tab.favorites_only_changed.connect(self._on_favorites_filter_changed)
+        self.window.workshop_tab.in_library_only_changed.connect(self._on_library_filter_changed)
+        self.window.history_tab.redownload_requested.connect(self._on_download_requested)
+        self.window.history_tab.clear_requested.connect(self._on_history_cleared)
+        self.window.settings_tab.check_updates_requested.connect(self._on_check_updates_clicked)
+        self.window.sidebar.update_requested.connect(self._on_update_badge_clicked)
 
     def _initialize(self) -> None:
         stored = str(storage.load_settings(SETTINGS_FILE).get("game_path") or "")
@@ -202,6 +227,9 @@ class AppController(QObject):
             if self.slots.customized_slots():
                 self._start_process_monitoring()
                 self._watch_game_process()
+        self.window.workshop_tab.set_favorites(self.favorites.all())
+        self._refresh_history()
+        self.check_updates()
         self._run_search()
 
     @staticmethod
@@ -432,15 +460,37 @@ class AppController(QObject):
 
     def _filtered(self) -> list[dict]:
         query = self._normalize_name(self._query)
-        items = self._catalog if not query else [
-            item
-            for item in self._catalog
-            if query in self._normalize_name(str(item.get("name") or ""))
-            or query in self._normalize_name(str(item.get("author") or ""))
-        ]
+        items = self._catalog
+        if query:
+            items = [
+                item
+                for item in items
+                if query in self._normalize_name(str(item.get("name") or ""))
+                or query in self._normalize_name(str(item.get("author") or ""))
+            ]
+        if self._filter_source != "all":
+            source = self._filter_source
+            items = [
+                item
+                for item in items
+                if str(item.get("source")) == source
+                or source in (item.get("also_sources") or [])
+            ]
+        if self._filter_favorites:
+            favorites = self.favorites.all()
+            items = [item for item in items if str(item.get("uid")) in favorites]
+        if self._filter_library:
+            installed = self.map_manager.installed_names()
+            items = [
+                item
+                for item in items
+                if self._normalize_name(str(item.get("name") or "")) in installed
+            ]
         return self._sorted(items)
 
     def _sorted(self, items: list[dict]) -> list[dict]:
+        if self._sort_by == "name":
+            return sorted(items, key=lambda item: str(item.get("name") or "").lower())
         if self._sort_by == "rating":
             return sorted(
                 items,
@@ -483,6 +533,30 @@ class AppController(QObject):
         index = self.window.topbar.sort_combo.currentIndex()
         sort_by = SORT_VALUES[index] if 0 <= index < len(SORT_VALUES) else "trending"
         self._run_search(self._query, sort_by)
+
+    def _on_source_filter_changed(self, source: str) -> None:
+        self._filter_source = source if source in ("bakkesplugins", "lethamyr") else "all"
+        if self._catalog_loaded:
+            self._apply_filter()
+
+    def _on_favorites_filter_changed(self, only: bool) -> None:
+        self._filter_favorites = bool(only)
+        if self._catalog_loaded:
+            self._apply_filter()
+
+    def _on_library_filter_changed(self, only: bool) -> None:
+        self._filter_library = bool(only)
+        if self._catalog_loaded:
+            self._apply_filter()
+
+    def _on_favorite_toggled(self, uid: str) -> None:
+        state = self.favorites.toggle(uid)
+        self.window.workshop_tab.set_favorites(self.favorites.all())
+        dialog = self._details_dialog
+        if dialog is not None and dialog.uid == uid:
+            dialog.set_favorite(state)
+        if self._filter_favorites and self._catalog_loaded:
+            self._apply_filter()
 
     def _on_download_requested(self, uid: str, name: str) -> None:
         uid = str(uid)
@@ -668,6 +742,8 @@ class AppController(QObject):
 
         dialog = MapDetailsDialog(map_data, preview_path, self.window)
         dialog.download_requested.connect(self._on_download_requested)
+        dialog.favorite_toggled.connect(self._on_favorite_toggled)
+        dialog.set_favorite(self.favorites.is_favorite(uid))
         if self._details_dialog is not None:
             self._details_dialog.close()
         self._details_dialog = dialog
@@ -1058,6 +1134,7 @@ class AppController(QObject):
             "url": str(info.get("url") or ""),
         }
         dialog = MapDetailsDialog(map_data, preview if preview.exists() else None, self.window)
+        dialog.set_favorite_visible(False)
         if self._details_dialog is not None:
             self._details_dialog.close()
         self._details_dialog = dialog
@@ -1095,6 +1172,31 @@ class AppController(QObject):
             maps.append(entry)
         self.window.library_tab.set_maps(maps, MAPS_DIR)
         self.window.workshop_tab.set_downloaded_names(self.map_manager.installed_names())
+        if self._filter_library and self._catalog_loaded:
+            self._apply_filter()
+
+    def _refresh_history(self) -> None:
+        self.window.history_tab.set_entries(self.history.entries())
+
+    def _on_history_cleared(self) -> None:
+        self.history.clear()
+        self._refresh_history()
+
+    def _record_history(self, uid: str, status: str, error: str = "") -> None:
+        map_data = self.window.workshop_tab.get_map(uid) or {}
+        record = self.download_manager.get_download(uid) or {}
+        entry = {
+            "uid": str(uid),
+            "id": str(map_data.get("id") or ""),
+            "name": str(map_data.get("name") or record.get("name") or uid),
+            "author": str(map_data.get("author") or ""),
+            "source": str(map_data.get("source") or ""),
+            "status": status,
+            "error": error,
+            "timestamp": datetime.now().isoformat(timespec="seconds"),
+        }
+        self.history.add(entry)
+        self._refresh_history()
 
     def _refresh_downloads_bar(self) -> None:
         self.window.downloads_bar.update_downloads(self.download_manager.get_all_downloads())
@@ -1135,9 +1237,122 @@ class AppController(QObject):
         self.window.workshop_tab.update_download_state(item_id, 100, "completed")
         self._refresh_downloads_bar()
         self._refresh_library()
+        self._record_history(item_id, "completed")
 
-    def _on_error(self, _error_type: str, message: str) -> None:
+    def _on_error(self, uid: str, message: str) -> None:
+        self._record_history(uid, "failed", message)
         QMessageBox.critical(self.window, tr("error.title"), message)
+
+    def _on_check_updates_clicked(self) -> None:
+        self.check_updates(manual=True)
+
+    def _on_update_badge_clicked(self) -> None:
+        if self._update_info is not None:
+            self._show_update_dialog()
+        else:
+            self.check_updates(manual=True)
+
+    def check_updates(self, manual: bool = False) -> None:
+        if self._update_checking:
+            return
+        self._update_checking = True
+        if manual:
+            self.window.settings_tab.set_checking_updates(True)
+
+        async def run() -> None:
+            release = await updater.fetch_latest_release()
+            self.worker.update_checked.emit(release, manual)
+
+        self.worker.submit(run())
+
+    def _on_update_checked(self, release: dict | None, manual: bool) -> None:
+        self._update_checking = False
+        self.window.settings_tab.set_checking_updates(False)
+        current = storage.APP_VERSION
+        if release is None:
+            self.window.settings_tab.set_update_status(tr("update.failed"), "error")
+            if manual:
+                QMessageBox.warning(
+                    self.window, tr("update.title"), tr("update.failed")
+                )
+            return
+        latest = str(release.get("version") or "")
+        if not latest or not updater.is_newer(latest, current):
+            self._update_info = None
+            self.window.sidebar.set_update_available(False)
+            message = tr("update.up_to_date", version=current)
+            self.window.settings_tab.set_update_status(message, "success")
+            if manual:
+                QMessageBox.information(self.window, tr("update.title"), message)
+            return
+        self._update_info = release
+        self.window.sidebar.set_update_available(True)
+        self.window.settings_tab.set_update_status(
+            tr("update.available", version=latest), "accent"
+        )
+        if manual:
+            self._show_update_dialog()
+
+    def _show_update_dialog(self) -> None:
+        if self._update_info is None:
+            return
+        if self._update_dialog is None:
+            dialog = UpdateDialog(self.window)
+            dialog.install_requested.connect(self._start_update)
+            dialog.finished.connect(self._on_update_dialog_closed)
+            self._update_dialog = dialog
+        self._update_dialog.set_release(self._update_info, storage.APP_VERSION)
+        self._update_dialog.show()
+        self._update_dialog.raise_()
+        self._update_dialog.activateWindow()
+
+    def _on_update_dialog_closed(self, *_args) -> None:
+        if self._update_dialog is not None:
+            self._update_dialog.deleteLater()
+            self._update_dialog = None
+
+    def _start_update(self) -> None:
+        info = self._update_info
+        dialog = self._update_dialog
+        if info is None or dialog is None:
+            return
+        url = str(info.get("asset_url") or "")
+        if not url:
+            dialog.set_error(tr("update.no_asset"))
+            return
+        target = Path(tempfile.gettempdir()) / f"CellHubSetup-{info.get('version')}.exe"
+        dialog.install_btn.setEnabled(False)
+        dialog.set_progress(0.0, tr("update.downloading", percent=0))
+
+        async def run() -> None:
+            def progress(percent: float, done: int, total: int) -> None:
+                self.worker.update_progress.emit(
+                    percent, tr("update.downloading", percent=int(percent))
+                )
+
+            ok = await updater.download_installer(url, target, progress_callback=progress)
+            self.worker.update_downloaded.emit(ok, str(target))
+
+        self.worker.submit(run())
+
+    def _on_update_progress(self, percent: float, text: str) -> None:
+        if self._update_dialog is not None:
+            self._update_dialog.set_progress(percent, text)
+
+    def _on_update_downloaded(self, ok: bool, installer_path: str) -> None:
+        dialog = self._update_dialog
+        if not ok:
+            if dialog is not None:
+                dialog.set_error(tr("update.download_failed"))
+            return
+        restart_exe = Path(sys.executable) if getattr(sys, "frozen", False) else None
+        if not updater.launch_installer(Path(installer_path), restart_exe):
+            if dialog is not None:
+                dialog.set_error(tr("update.install_failed"))
+            return
+        if dialog is not None:
+            dialog.set_installing(tr("update.installing"))
+        QTimer.singleShot(700, QApplication.instance().quit)
 
 
 def restart_application() -> None:
@@ -1163,7 +1378,6 @@ def main() -> None:
 
     settings = load_settings()
     set_language(str(settings.get("language") or DEFAULT_LANGUAGE))
-    apply_theme_palette(str(settings.get("theme") or DEFAULT_THEME))
 
     app = QApplication(sys.argv)
 

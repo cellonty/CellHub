@@ -23,7 +23,6 @@ from config import APP_DATA, COLORS
 from i18n import LANGUAGE_NAMES, LANGUAGES, tr
 from modules import storage
 from modules.files.game_paths import GamePathFinder
-from ui.theme import DEFAULT_THEME, THEME_DARK, THEME_LIGHT, apply_theme, normalize_theme
 
 SETTINGS_PATH = APP_DATA / "settings.json"
 
@@ -35,7 +34,8 @@ def build_settings_styles() -> str:
     background-color: {c['bg_main']};
 }}
 #settingsCard {{
-    background-color: {c['bg_card']};
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 {c['bg_card']}, stop:1 {c['bg_card_alt']});
     border: 1px solid {c['border']};
     border-radius: 14px;
 }}
@@ -53,30 +53,33 @@ def build_settings_styles() -> str:
     font-size: 11px;
     font-weight: 600;
 }}
-#themeSwitch {{
-    background-color: {c['bg_input']};
-    border: 1px solid {c['border']};
-    border-radius: 10px;
-}}
-QPushButton#themeOption {{
-    background-color: transparent;
-    color: {c['text_secondary']};
-    border: none;
-    border-radius: 8px;
-    padding: 7px 18px;
-    font-size: 12px;
-    font-weight: 650;
-}}
-QPushButton#themeOption:hover {{ color: {c['text_primary']}; }}
-QPushButton#themeOption:checked {{
-    background-color: {c['bg_card']};
-    color: {c['text_primary']};
-    border: 1px solid {c['border_strong']};
-}}
 #fieldLabel {{
     color: {c['text_primary']};
     font-size: 13px;
     font-weight: 600;
+}}
+#updateStatus {{
+    color: {c['text_secondary']};
+    font-size: 12px;
+}}
+#updateStatus[tone="success"] {{ color: {c['success']}; font-weight: 600; }}
+#updateStatus[tone="accent"] {{ color: {c['link']}; font-weight: 600; }}
+#updateStatus[tone="error"] {{ color: {c['error']}; font-weight: 600; }}
+QPushButton#updateButton {{
+    background-color: {c['bg_hover']};
+    color: {c['text_primary']};
+    border: 1px solid {c['border_strong']};
+    border-radius: 9px;
+    padding: 8px 16px;
+    font-size: 12px;
+    font-weight: 650;
+}}
+QPushButton#updateButton:hover {{
+    border-color: {c['accent']};
+    color: {c['link']};
+}}
+QPushButton#updateButton:disabled {{
+    color: {c['text_muted']};
 }}
 #pageFooter {{
     background-color: {c['bg_sidebar']};
@@ -87,14 +90,13 @@ QPushButton#themeOption:checked {{
 
 class SettingsTab(QWidget):
     saved = Signal()
-    theme_changed = Signal(str)
+    check_updates_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("settingsPage")
-        self._theme = DEFAULT_THEME
         self._build()
-        self.refresh_theme()
+        self.setStyleSheet(build_settings_styles())
 
     def _card(self, title_text: str, hint_text: str = "") -> tuple[QFrame, QVBoxLayout]:
         card = QFrame()
@@ -129,34 +131,7 @@ class SettingsTab(QWidget):
         scroll.setWidget(page)
         outer.addWidget(scroll, 1)
 
-        appearance, layout = self._card(tr("settings.appearance"), tr("settings.theme.hint"))
-        theme_row = QHBoxLayout()
-        theme_row.setSpacing(12)
-        theme_label = QLabel(tr("settings.theme"))
-        theme_label.setObjectName("fieldLabel")
-        theme_row.addWidget(theme_label)
-        theme_row.addStretch()
-
-        self.theme_switch = QWidget()
-        self.theme_switch.setObjectName("themeSwitch")
-        switch_layout = QHBoxLayout(self.theme_switch)
-        switch_layout.setContentsMargins(4, 4, 4, 4)
-        switch_layout.setSpacing(4)
-        self.dark_btn = QPushButton(tr("settings.theme.dark"))
-        self.dark_btn.setObjectName("themeOption")
-        self.dark_btn.setCheckable(True)
-        self.dark_btn.setCursor(Qt.PointingHandCursor)
-        self.dark_btn.clicked.connect(lambda: self._select_theme(THEME_DARK))
-        self.light_btn = QPushButton(tr("settings.theme.light"))
-        self.light_btn.setObjectName("themeOption")
-        self.light_btn.setCheckable(True)
-        self.light_btn.setCursor(Qt.PointingHandCursor)
-        self.light_btn.clicked.connect(lambda: self._select_theme(THEME_LIGHT))
-        switch_layout.addWidget(self.dark_btn)
-        switch_layout.addWidget(self.light_btn)
-        theme_row.addWidget(self.theme_switch)
-        layout.addLayout(theme_row)
-
+        general, layout = self._card(tr("settings.general"))
         language_row = QHBoxLayout()
         language_row.setSpacing(12)
         language_label = QLabel(tr("settings.language"))
@@ -174,7 +149,7 @@ class SettingsTab(QWidget):
         language_hint.setObjectName("cardHint")
         language_hint.setWordWrap(True)
         layout.addWidget(language_hint)
-        self.page_layout.addWidget(appearance)
+        self.page_layout.addWidget(general)
 
         folder, layout = self._card(tr("settings.game_folder"), tr("settings.folder_hint"))
         path_row = QHBoxLayout()
@@ -231,6 +206,19 @@ class SettingsTab(QWidget):
         self.version_label = QLabel(tr("settings.version", version=storage.APP_VERSION))
         self.version_label.setObjectName("aboutVersion")
         layout.addWidget(self.version_label)
+
+        update_row = QHBoxLayout()
+        update_row.setSpacing(12)
+        self.check_updates_btn = QPushButton(tr("update.check"))
+        self.check_updates_btn.setObjectName("updateButton")
+        self.check_updates_btn.setCursor(Qt.PointingHandCursor)
+        self.check_updates_btn.setMinimumHeight(34)
+        self.check_updates_btn.clicked.connect(self.check_updates_requested.emit)
+        update_row.addWidget(self.check_updates_btn)
+        self.update_status_label = QLabel("")
+        self.update_status_label.setObjectName("updateStatus")
+        update_row.addWidget(self.update_status_label, 1)
+        layout.addLayout(update_row)
         self.page_layout.addWidget(about)
 
         self.page_layout.addStretch()
@@ -247,31 +235,17 @@ class SettingsTab(QWidget):
         bottom.addWidget(self.save_btn)
         outer.addWidget(footer)
 
-        self._sync_theme_buttons()
+    def set_update_status(self, text: str, tone: str = "muted") -> None:
+        self.update_status_label.setText(text)
+        self.update_status_label.setProperty("tone", tone)
+        self.update_status_label.style().unpolish(self.update_status_label)
+        self.update_status_label.style().polish(self.update_status_label)
 
-    def refresh_theme(self) -> None:
-        self.setStyleSheet(build_settings_styles())
-
-    def _sync_theme_buttons(self) -> None:
-        self.dark_btn.setChecked(self._theme == THEME_DARK)
-        self.light_btn.setChecked(self._theme == THEME_LIGHT)
-
-    def _select_theme(self, name: str) -> None:
-        chosen = normalize_theme(name)
-        apply_theme(chosen)
-        self._theme = chosen
-        self._sync_theme_buttons()
-        settings = storage.load_settings(SETTINGS_PATH)
-        settings["theme"] = chosen
-        storage.save_settings(SETTINGS_PATH, settings)
-        self.theme_changed.emit(chosen)
-
-    def set_theme(self, name: str) -> None:
-        self._theme = normalize_theme(name)
-        self._sync_theme_buttons()
-
-    def get_theme(self) -> str:
-        return self._theme
+    def set_checking_updates(self, checking: bool) -> None:
+        self.check_updates_btn.setEnabled(not checking)
+        self.check_updates_btn.setText(
+            tr("update.checking") if checking else tr("update.check")
+        )
 
     def open_data_folder(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(APP_DATA)))
@@ -317,7 +291,7 @@ class SettingsTab(QWidget):
         settings["game_path"] = self.get_game_path()
         settings["language"] = self.get_language()
         settings["auto_restore"] = self.get_auto_restore()
-        settings["theme"] = self._theme
+        settings.pop("theme", None)
         if not storage.save_settings(SETTINGS_PATH, settings):
             reason = storage.LAST_WRITE_ERROR or str(SETTINGS_PATH)
             QMessageBox.critical(

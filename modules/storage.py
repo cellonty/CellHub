@@ -16,7 +16,6 @@ DEFAULT_SETTINGS = {
     "schema_version": SCHEMA_VERSION,
     "app_version": APP_VERSION,
     "language": "en",
-    "theme": "dark",
     "game_path": "",
     "page_size": 24,
     "auto_restore": False,

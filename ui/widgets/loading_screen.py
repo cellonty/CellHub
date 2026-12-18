@@ -62,7 +62,7 @@ class LoadingScreen(QWidget):
         self.setObjectName("loadingScreen")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self._build()
-        self.refresh_theme()
+        self.setStyleSheet(build_loading_styles())
 
     def _build(self) -> None:
         layout = QVBoxLayout(self)
@@ -136,10 +136,6 @@ class LoadingScreen(QWidget):
         skip_layout.setAlignment(Qt.AlignHCenter)
         skip_layout.addWidget(self.skip_btn)
         layout.addWidget(skip_holder)
-
-    def refresh_theme(self) -> None:
-        self.setStyleSheet(build_loading_styles())
-        self.update()
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)

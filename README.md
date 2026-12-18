@@ -153,28 +153,47 @@ On launch a loading screen shows the logo, a progress bar with the percentage an
 maps loaded. The catalog appears as soon as the sources are done; **Skip** jumps to the catalog
 immediately while loading continues in the background.
 
-## Interface and themes
+## Interface
 
-- Dark theme by default, plus a light theme. Switch in Settings → Appearance; the change is
-  applied instantly, saved automatically and kept between launches.
-- Layout: sidebar with brand header and icon navigation, page header with title and subtitle,
-  adaptive card grid with hover glow, restyled map page, slot picker, downloads panel, help and
-  settings cards, and a redesigned startup screen.
-- The status badge and Play button pulse on state changes; a thin indeterminate bar shows while
-  the catalog loads.
+- Dark, modern look: gradient sidebar and header, soft ambient glow behind pages, gradient
+  primary buttons, hover glow on cards, gradient overlay on covers and staggered card fade-in.
+- Layout: sidebar with brand header, icon navigation and an **Update** badge when a newer release
+  exists; page header with title and subtitle; adaptive card grid; restyled map page, slot picker,
+  downloads panel, help, settings and loading screen.
+- The status badge and Play button pulse on state changes.
+
+## Favorites, history and filters
+
+- **Favorites**: heart button on every card and in the map page; a Favorites filter in the
+  Workshop. Stored in `%APPDATA%\CellHub\favorites.json`.
+- **Download history**: History tab lists past downloads with date, author, source and status,
+  lets you download a map again and clears the history. Stored in `%APPDATA%\CellHub\history.json`
+  (last 100 entries).
+- **Filters**: source (All / Modify / Lethamyr), favorites only, in-library only. Sorting adds
+  Name (A-Z) next to Popular, New, Top rated and Most downloads.
+
+## In-app updates
+
+Settings -> About -> Check for updates, or the Update badge in the sidebar when a newer GitHub
+release is found at startup. CellHub downloads the installer from the release, runs it silently
+and restarts. A release needs an installer asset attached for the update to work.
+
+## Language
+
+Settings -> Language. English is the default. Changing the language restarts CellHub so the whole
+interface is rebuilt in the selected language.
 
 ## 1.2.4 changes
 
-- **New theme system**: dark (default) and light palettes; theme switch in Settings → Appearance
-  with instant switching.
-- **Redesigned interface**: sidebar, page headers, cards, dialogs, downloads panel, help,
-  settings and loading screen, tuned for contrast in both themes.
-- **Cleanup**: removed unused dialogs, animations, constants, helpers and translation strings.
-
-## 1.2.3 changes
-
-Settings → Language. English is the default. Changing the language restarts CellHub so the whole
-interface is rebuilt in the selected language.
+- **Redesigned interface**: gradient sidebar and header, ambient glow, gradient buttons, hover
+  glow and cover gradient on cards, staggered card animations, restyled dialogs, downloads panel,
+  help, settings and loading screen.
+- **In-app updater**: checks GitHub releases, shows release notes and installs the update.
+- **Favorites**: heart toggle on cards and in the map page, favorites filter.
+- **Download history**: new History tab with past downloads and re-download.
+- **More filters**: source, favorites only, in-library only; sorting by name.
+- **Cleanup**: removed unused dialogs, animations, helpers, translation strings; removed the
+  experimental light theme.
 
 ## Verified
 

@@ -3,8 +3,10 @@ from __future__ import annotations
 import math
 import re
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QRadialGradient
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -17,11 +19,14 @@ from PySide6.QtWidgets import (
 
 from config import COLORS
 from i18n import tr
+from ui.animations import fade_in
 from ui.widgets.map_card import MapCard
 
 PAGE_SIZE = 24
 GRID_SPACING = 20
 MIN_CARD_WIDTH = 240
+MAX_ANIMATED_CARDS = 8
+ANIMATION_STEP = 22
 
 
 def grid_metrics(width: int) -> tuple[int, int]:
@@ -42,6 +47,26 @@ def build_workshop_styles() -> str:
     font-size: 12px;
     font-weight: 600;
 }}
+QPushButton#filterChip {{
+    background-color: {c['bg_card']};
+    color: {c['text_secondary']};
+    border: 1px solid {c['border']};
+    border-radius: 9px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QPushButton#filterChip:hover {{
+    background-color: {c['bg_hover']};
+    color: {c['text_primary']};
+    border-color: {c['border_strong']};
+}}
+QPushButton#filterChip:checked {{
+    background-color: {c['accent_soft']};
+    color: {c['link']};
+    border-color: {c['accent']};
+    font-weight: 700;
+}}
 #workshopEmptyGlyph {{
     color: {c['text_muted']};
     font-size: 44px;
@@ -61,9 +86,12 @@ def build_workshop_styles() -> str:
     font-weight: 600;
 }}
 #pagerLabel {{
-    color: {c['text_primary']};
+    background-color: {c['accent_soft']};
+    color: {c['link']};
+    border-radius: 8px;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 700;
+    padding: 5px 12px;
 }}
 QPushButton#pagerButton {{
     background-color: {c['bg_card']};
@@ -143,23 +171,51 @@ class Pager(QWidget):
 class WorkshopTab(QWidget):
     download_requested = Signal(str, str)
     details_requested = Signal(str)
+    favorite_toggled = Signal(str)
+    source_changed = Signal(str)
+    favorites_only_changed = Signal(bool)
+    in_library_only_changed = Signal(bool)
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         self.setObjectName("workshopPage")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self._maps: list[dict] = []
         self._cards: dict[str, MapCard] = {}
         self._preview_lookup = None
         self._downloaded_names: set[str] = set()
+        self._favorites: set[str] = set()
         self._columns = 0
         self._card_width = 0
         self._page = 0
         self._page_size = PAGE_SIZE
         self._build()
-        self.refresh_theme()
+        self.setStyleSheet(build_workshop_styles())
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        glow = QColor(COLORS["accent"])
+        glow.setAlpha(26)
+        transparent = QColor(glow)
+        transparent.setAlpha(0)
+        gradient = QRadialGradient(QPointF(0, 0), max(self.width() * 0.9, 640.0))
+        gradient.setColorAt(0.0, glow)
+        gradient.setColorAt(1.0, transparent)
+        painter.fillRect(self.rect(), gradient)
+        painter.end()
 
     def set_preview_lookup(self, lookup) -> None:
         self._preview_lookup = lookup
+
+    def _filter_chip(self, text: str) -> QPushButton:
+        button = QPushButton(text)
+        button.setObjectName("filterChip")
+        button.setCheckable(True)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setMinimumHeight(30)
+        return button
 
     def _build(self) -> None:
         layout = QVBoxLayout(self)
@@ -168,12 +224,43 @@ class WorkshopTab(QWidget):
 
         header = QWidget()
         header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(24, 16, 24, 8)
+        header_layout.setContentsMargins(24, 14, 24, 6)
         self.count_label = QLabel("")
         self.count_label.setObjectName("workshopCount")
         header_layout.addWidget(self.count_label)
         header_layout.addStretch()
         layout.addWidget(header)
+
+        filters = QWidget()
+        filter_layout = QHBoxLayout(filters)
+        filter_layout.setContentsMargins(24, 2, 24, 10)
+        filter_layout.setSpacing(8)
+
+        self._source_group = QButtonGroup(self)
+        self._source_group.setExclusive(True)
+        self.source_buttons: dict[str, QPushButton] = {}
+        for source, key in (
+            ("all", "filter.all"),
+            ("bakkesplugins", "filter.modify"),
+            ("lethamyr", "filter.lethamyr"),
+        ):
+            button = self._filter_chip(tr(key))
+            button.clicked.connect(lambda _checked=False, value=source: self.source_changed.emit(value))
+            self._source_group.addButton(button)
+            self.source_buttons[source] = button
+            filter_layout.addWidget(button)
+        self.source_buttons["all"].setChecked(True)
+
+        self.favorites_btn = self._filter_chip(tr("filter.favorites"))
+        self.favorites_btn.toggled.connect(self.favorites_only_changed.emit)
+        filter_layout.addWidget(self.favorites_btn)
+
+        self.in_library_btn = self._filter_chip(tr("filter.library"))
+        self.in_library_btn.toggled.connect(self.in_library_only_changed.emit)
+        filter_layout.addWidget(self.in_library_btn)
+
+        filter_layout.addStretch()
+        layout.addWidget(filters)
 
         self.loading_bar = QProgressBar()
         self.loading_bar.setRange(0, 0)
@@ -192,7 +279,7 @@ class WorkshopTab(QWidget):
         self.container.setStyleSheet("background: transparent;")
         self.grid = QGridLayout(self.container)
         self.grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        self.grid.setContentsMargins(24, 12, 24, 20)
+        self.grid.setContentsMargins(24, 8, 24, 20)
         self.grid.setHorizontalSpacing(GRID_SPACING)
         self.grid.setVerticalSpacing(GRID_SPACING)
         self.scroll.setWidget(self.container)
@@ -210,11 +297,11 @@ class WorkshopTab(QWidget):
         title.setObjectName("workshopEmptyTitle")
         title.setAlignment(Qt.AlignCenter)
         empty_layout.addWidget(title)
-        hint = QLabel(tr("workshop.empty.hint"))
-        hint.setObjectName("workshopEmptyHint")
-        hint.setAlignment(Qt.AlignCenter)
-        hint.setWordWrap(True)
-        empty_layout.addWidget(hint)
+        self.empty_hint = QLabel(tr("workshop.empty.hint"))
+        self.empty_hint.setObjectName("workshopEmptyHint")
+        self.empty_hint.setAlignment(Qt.AlignCenter)
+        self.empty_hint.setWordWrap(True)
+        empty_layout.addWidget(self.empty_hint)
         self.empty_widget.hide()
         layout.addWidget(self.empty_widget, 1)
 
@@ -229,10 +316,12 @@ class WorkshopTab(QWidget):
         self.footer = footer
         layout.addWidget(footer)
 
-    def refresh_theme(self) -> None:
-        self.setStyleSheet(build_workshop_styles())
-        for card in self._cards.values():
-            card.refresh_theme()
+    def _filters_active(self) -> bool:
+        return bool(
+            self.favorites_btn.isChecked()
+            or self.in_library_btn.isChecked()
+            or not self.source_buttons["all"].isChecked()
+        )
 
     def set_loading(self, loading: bool) -> None:
         self.loading_bar.setVisible(loading)
@@ -286,6 +375,11 @@ class WorkshopTab(QWidget):
         self._downloaded_names = set(normalized_names or ())
         self._apply_downloaded_marks()
 
+    def set_favorites(self, favorites: set[str]) -> None:
+        self._favorites = set(favorites or ())
+        for uid, card in self._cards.items():
+            card.set_favorite(uid in self._favorites)
+
     def _apply_downloaded_marks(self) -> None:
         for map_data in self._maps:
             uid = str(map_data.get("uid") or "")
@@ -317,6 +411,11 @@ class WorkshopTab(QWidget):
             self.footer.hide()
             self.empty_widget.show()
             self.count_label.setText("")
+            self.empty_hint.setText(
+                tr("workshop.empty.hint_filters")
+                if self._filters_active()
+                else tr("workshop.empty.hint")
+            )
             return
 
         self.scroll.show()
@@ -347,10 +446,14 @@ class WorkshopTab(QWidget):
                         lambda u=uid, n=name: self.download_requested.emit(u, n),
                     )
                 ],
+                favorite=uid in self._favorites,
             )
             card.open_details.connect(self.details_requested.emit)
+            card.favorite_toggled.connect(self.favorite_toggled.emit)
             self._cards[uid] = card
             self.grid.addWidget(card, index // self._columns, index % self._columns, Qt.AlignTop)
+            if index < MAX_ANIMATED_CARDS:
+                fade_in(card, duration=220, delay=index * ANIMATION_STEP)
 
         self._apply_downloaded_marks()
 
