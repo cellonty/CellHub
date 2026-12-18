@@ -26,8 +26,8 @@ PREVIEW_ASPECT = 16 / 9
 
 SOURCE_BADGES = {
     "workshop": ("WORKSHOP", "badge_workshop"),
-    "bakkesplugins": ("BAKKES", "badge_bakkes"),
-    "lethamyr": ("LETH", "badge_leth"),
+    "bakkesplugins": ("BAKKESPLUGINS", "badge_bakkes"),
+    "lethamyr": ("LETHAMYR", "badge_leth"),
 }
 
 
@@ -100,18 +100,18 @@ def build_card_styles() -> str:
     font-weight: 600;
 }}
 #downloadedBadge {{
-    background-color: rgba(61, 214, 140, 0.18);
+    background-color: rgba(12, 18, 26, 0.24);
     color: {c['success']};
-    border: 1px solid rgba(61, 214, 140, 0.38);
+    border: 1px solid rgba(61, 214, 140, 0.42);
     border-radius: 7px;
     padding: 3px 8px;
     font-size: 10px;
     font-weight: 700;
 }}
 QPushButton#favoriteButton {{
-    background-color: rgba(10, 12, 18, 0.32);
+    background-color: rgba(10, 12, 18, 0.24);
     color: #FFFFFF;
-    border: 1px solid rgba(255, 255, 255, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.34);
     border-radius: 15px;
     padding: 0;
     font-size: 15px;

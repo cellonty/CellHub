@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from config import resource_path
 from i18n import tr
@@ -51,7 +51,7 @@ class MainWindow(QMainWindow):
             self.workshop_tab: (self.sidebar.workshop_btn, "workshop"),
             self.library_tab: (self.sidebar.library_btn, "library"),
             self.history_tab: (self.sidebar.history_btn, "history"),
-            self.downloads_tab: (self.sidebar.downloads_btn, "downloads"),
+            self.downloads_tab: (None, "downloads"),
             self.help_tab: (self.sidebar.help_btn, "help"),
             self.settings_tab: (self.sidebar.settings_btn, "settings"),
         }
@@ -71,11 +71,19 @@ class MainWindow(QMainWindow):
         self.content_stack.setCurrentWidget(self.loading_screen)
         self.loading_screen.skip_btn.clicked.connect(self.finish_loading)
 
+        self.downloads_button = QPushButton(tr("nav.downloads"))
+        self.downloads_button.setObjectName("downloadsDock")
+        self.downloads_button.setCursor(Qt.PointingHandCursor)
+        self.downloads_button.setMinimumHeight(38)
+        self.downloads_button.setIcon(QIcon(str(resource_path("assets", "icons", "download_gray.png"))))
+        self.downloads_button.setIconSize(QSize(18, 18))
+
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(0)
         right.addWidget(self.topbar)
         right.addWidget(self.content_stack, 1)
+        right.addWidget(self.downloads_button)
         right_widget = QWidget()
         right_widget.setLayout(right)
 
@@ -91,9 +99,9 @@ class MainWindow(QMainWindow):
         self.sidebar.workshop_btn.clicked.connect(self.show_workshop_tab)
         self.sidebar.library_btn.clicked.connect(self.show_library_tab)
         self.sidebar.history_btn.clicked.connect(self.show_history_tab)
-        self.sidebar.downloads_btn.clicked.connect(self.show_downloads_tab)
         self.sidebar.help_btn.clicked.connect(self.show_help_tab)
         self.sidebar.settings_btn.clicked.connect(self.show_settings_tab)
+        self.downloads_button.clicked.connect(self.show_downloads_tab)
         self.show_workshop_tab()
 
         if settings.get("game_path"):
@@ -124,7 +132,8 @@ class MainWindow(QMainWindow):
             self.topbar.sort_combo.setVisible(show_sort)
             self.topbar.status_badge.setVisible(show_status)
             self.topbar.play_btn.setVisible(show_play)
-        self.sidebar.set_active(button)
+        if button is not None:
+            self.sidebar.set_active(button)
         if self.stacked.currentWidget() is widget:
             return
         self.stacked.setCurrentWidget(widget)
@@ -140,7 +149,7 @@ class MainWindow(QMainWindow):
         self._switch_to(self.history_tab, self.sidebar.history_btn)
 
     def show_downloads_tab(self) -> None:
-        self._switch_to(self.downloads_tab, self.sidebar.downloads_btn)
+        self._switch_to(self.downloads_tab, None)
 
     def show_help_tab(self) -> None:
         self._switch_to(self.help_tab, self.sidebar.help_btn)
