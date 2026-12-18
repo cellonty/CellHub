@@ -58,17 +58,16 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [4/4] Packaging the in-app update archive ...
-python tools\package_update.py 1.2.4
+echo [4/4] Writing installer checksum ...
+powershell -NoProfile -Command "$h = (Get-FileHash 'installer_output\CellHubSetup-1.2.4.exe' -Algorithm SHA256).Hash.ToLower(); Set-Content -Path 'installer_output\CellHubSetup-1.2.4.exe.sha256' -Value ($h + '  CellHubSetup-1.2.4.exe') -Encoding ascii"
 if errorlevel 1 (
     echo.
-    echo [ERROR] Update package creation failed.
+    echo [ERROR] Checksum creation failed.
     pause
     exit /b 1
 )
 
 echo.
 echo Done: installer_output\CellHubSetup-1.2.4.exe
-echo Update: installer_output\CellHubUpdate-1.2.4.zip
 echo.
 pause

@@ -158,7 +158,6 @@ class AppController(QObject):
         self._update_info: dict | None = None
         self._update_dialog: UpdateDialog | None = None
         self._update_checking = False
-        self._update_kind = ""
 
         self.window.workshop_tab.set_preview_lookup(
             lambda item: self.preview_cache.display_path(item.get("preview_url") or "")
@@ -1343,42 +1342,25 @@ class AppController(QObject):
         dialog = self._update_dialog
         if info is None or dialog is None:
             return
-        asset: dict | None = None
-        kind = ""
-        if str(info.get("kind")) == "package":
-            directory = updater.install_directory()
-            if directory is not None and updater.can_write_directory(directory):
-                asset = {
-                    "name": info.get("asset_name"),
-                    "url": info.get("asset_url"),
-                    "size": info.get("asset_size"),
-                    "sha256": info.get("asset_sha256"),
-                }
-                kind = "package"
-            else:
-                fallback = info.get("installer") or {}
-                if fallback.get("url") and fallback.get("sha256"):
-                    asset = fallback
-                    kind = "installer"
-        elif str(info.get("kind")) == "installer":
-            asset = {
-                "name": info.get("asset_name"),
-                "url": info.get("asset_url"),
-                "size": info.get("asset_size"),
-                "sha256": info.get("asset_sha256"),
-            }
-            kind = "installer"
-        if asset is None or not str(asset.get("url") or ""):
-            dialog.set_error(tr("update.direct_unavailable"))
+        if not dialog.install_btn.isEnabled():
             return
-        sha256 = str(asset.get("sha256") or "")
+        url = str(info.get("asset_url") or "")
+        asset_name = str(info.get("asset_name") or "")
+        if not url or not asset_name.lower().endswith(".exe"):
+            dialog.set_error(tr("update.no_asset"))
+            return
+        sha256 = str(info.get("asset_sha256") or "")
         if not updater.normalize_sha256(sha256):
             dialog.set_error(tr("update.checksum_missing"))
             return
-        self._update_kind = kind
+        install_dir = updater.install_directory()
+        if install_dir is None or not Path(sys.executable).is_file():
+            dialog.set_error(tr("update.install_only"))
+            return
         version = str(info.get("version") or "update")
-        safe_name = Path(str(asset.get("name") or "update.bin")).name
+        safe_name = Path(asset_name).name
         target = updater.updates_directory() / version / safe_name
+        expected_size = int(info.get("asset_size") or 0)
         dialog.install_btn.setEnabled(False)
         dialog.set_progress(0.0, tr("update.downloading", percent=0))
 
@@ -1389,26 +1371,23 @@ class AppController(QObject):
                 )
 
             ok, error = await updater.download_asset(
-                str(asset.get("url") or ""),
+                url,
                 target,
                 sha256,
-                int(asset.get("size") or 0),
+                expected_size,
                 progress_callback=progress,
             )
             if not ok:
                 self.worker.update_downloaded.emit(False, error)
                 return
-            if kind == "package":
-                self.worker.update_progress.emit(100.0, tr("update.verifying"))
-                try:
-                    root = await asyncio.to_thread(updater.prepare_update, target, version)
-                except Exception as exc:
-                    logger.warning("Update package rejected: %s", exc)
-                    self.worker.update_downloaded.emit(False, "package")
-                    return
-                self.worker.update_downloaded.emit(True, str(root))
-            else:
-                self.worker.update_downloaded.emit(True, str(target))
+            self.worker.update_progress.emit(100.0, tr("update.verifying"))
+            verified, error = await asyncio.to_thread(
+                updater.preflight_installer, target, install_dir, sha256, expected_size
+            )
+            if not verified:
+                self.worker.update_downloaded.emit(False, error)
+                return
+            self.worker.update_downloaded.emit(True, str(target))
 
         self.worker.submit(run())
 
@@ -1421,8 +1400,10 @@ class AppController(QObject):
         mapping = {
             "checksum_missing": "update.checksum_missing",
             "checksum": "update.checksum_failed",
-            "package": "update.package_failed",
             "size": "update.size_failed",
+            "invalid": "update.invalid_installer",
+            "missing": "update.invalid_installer",
+            "space": "update.no_space",
         }
         key = mapping.get(code)
         return tr(key) if key else tr("update.download_failed")
@@ -1433,30 +1414,31 @@ class AppController(QObject):
             if dialog is not None:
                 dialog.set_error(self._update_error_text(payload))
             return
-        if self._update_kind == "package":
-            directory = updater.install_directory()
-            if directory is None or not updater.can_write_directory(directory):
-                if dialog is not None:
-                    dialog.set_error(tr("update.install_failed"))
-                return
-            started = updater.launch_package_apply(
-                Path(payload),
-                directory,
-                parent_pid=os.getpid(),
-                log_path=updater.updates_directory() / "apply.log",
-            )
-        else:
-            restart_exe = Path(sys.executable) if getattr(sys, "frozen", False) else None
-            started = updater.launch_installer(
-                Path(payload), restart_exe, parent_pid=os.getpid()
-            )
+        install_dir = updater.install_directory()
+        if install_dir is None:
+            if dialog is not None:
+                dialog.set_error(tr("update.install_only"))
+            return
+        info = self._update_info or {}
+        version = str(info.get("version") or "update")
+        started = updater.launch_installer(
+            Path(payload),
+            install_dir,
+            Path(sys.executable).resolve(),
+            title_text=tr("update.updating.title"),
+            subtitle_text=tr("update.updating.subtitle"),
+            error_title=tr("update.failed.title"),
+            error_subtitle=tr("update.failed.subtitle"),
+            log_path=updater.updates_directory() / f"install-{version}.log",
+            parent_pid=os.getpid(),
+        )
         if not started:
             if dialog is not None:
                 dialog.set_error(tr("update.install_failed"))
             return
         if dialog is not None:
-            dialog.set_installing(tr("update.installing"))
-        QTimer.singleShot(700, QApplication.instance().quit)
+            dialog.set_installing(tr("update.starting"))
+        QTimer.singleShot(500, QApplication.instance().quit)
 
 
 def restart_application() -> None:

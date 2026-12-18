@@ -9,8 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 import aiohttp
 
@@ -20,13 +19,8 @@ REPO_OWNER = "cellonty"
 REPO_NAME = "CellHub"
 LATEST_URL = f"https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases/latest"
 MAX_DOWNLOAD_BYTES = 1_500 * 1024 * 1024
-MAX_UNCOMPRESSED_BYTES = 3_000 * 1024 * 1024
-MAX_SINGLE_MEMBER_BYTES = 1_000 * 1024 * 1024
+MIN_FREE_SPACE = 400 * 1024 * 1024
 HEX_SHA256 = re.compile(r"^[0-9a-f]{64}$")
-
-
-class UpdatePackageError(Exception):
-    """Raised when a downloaded update package is unsafe or invalid."""
 
 
 def parse_version(text: str) -> tuple[int, ...]:
@@ -63,21 +57,6 @@ def parse_checksum_file(text: str) -> dict[str, str]:
         if digest and name:
             result[name] = digest
     return result
-
-
-def _asset_digest(asset: dict) -> str:
-    return normalize_sha256(str(asset.get("digest") or ""))
-
-
-def _asset_entry(asset: dict, checksums: dict[str, str]) -> dict:
-    name = str(asset.get("name") or "")
-    digest = _asset_digest(asset) or checksums.get(name.lower(), "")
-    return {
-        "name": name,
-        "url": str(asset.get("browser_download_url") or ""),
-        "size": int(asset.get("size") or 0),
-        "sha256": digest,
-    }
 
 
 async def _fetch_checksum_text(session: aiohttp.ClientSession, url: str) -> str:
@@ -127,16 +106,23 @@ async def fetch_latest_release(timeout: float = 15.0) -> dict | None:
 
     if not isinstance(data, dict):
         return None
-    entries = [
-        _asset_entry(asset, checksums)
-        for asset in assets
-        if str(asset.get("browser_download_url") or "")
-    ]
-    zips = [entry for entry in entries if entry["name"].lower().endswith(".zip")]
-    package = next(
-        (entry for entry in zips if "update" in entry["name"].lower()),
-        zips[0] if zips else None,
-    )
+    entries = []
+    for asset in assets:
+        name = str(asset.get("name") or "")
+        url = str(asset.get("browser_download_url") or "")
+        if not url:
+            continue
+        digest = normalize_sha256(str(asset.get("digest") or "")) or checksums.get(
+            name.lower(), ""
+        )
+        entries.append(
+            {
+                "name": name,
+                "url": url,
+                "size": int(asset.get("size") or 0),
+                "sha256": digest,
+            }
+        )
     installer = next(
         (
             entry
@@ -146,20 +132,6 @@ async def fetch_latest_release(timeout: float = 15.0) -> dict | None:
         ),
         None,
     )
-    chosen = None
-    kind = ""
-    if package is not None and package["sha256"]:
-        chosen = package
-        kind = "package"
-    elif installer is not None and installer["sha256"]:
-        chosen = installer
-        kind = "installer"
-    elif package is not None:
-        chosen = package
-        kind = "package"
-    elif installer is not None:
-        chosen = installer
-        kind = "installer"
     tag = str(data.get("tag_name") or data.get("name") or "")
     return {
         "version": tag.lstrip("vV"),
@@ -167,12 +139,10 @@ async def fetch_latest_release(timeout: float = 15.0) -> dict | None:
         "name": str(data.get("name") or tag),
         "notes": str(data.get("body") or ""),
         "page_url": str(data.get("html_url") or ""),
-        "kind": kind,
-        "asset_name": str((chosen or {}).get("name") or ""),
-        "asset_url": str((chosen or {}).get("url") or ""),
-        "asset_size": int((chosen or {}).get("size") or 0),
-        "asset_sha256": str((chosen or {}).get("sha256") or ""),
-        "installer": installer,
+        "asset_name": str((installer or {}).get("name") or ""),
+        "asset_url": str((installer or {}).get("url") or ""),
+        "asset_size": int((installer or {}).get("size") or 0),
+        "asset_sha256": str((installer or {}).get("sha256") or ""),
     }
 
 
@@ -240,192 +210,201 @@ def updates_directory() -> Path:
     return Path(base) / "CellHub" / "updates"
 
 
-def safe_extract_zip(archive_path: Path, staging_dir: Path) -> Path:
-    """Extract an update archive safely and return the folder containing CellHub.exe."""
-    staging_dir = Path(staging_dir)
-    staging_dir.mkdir(parents=True, exist_ok=True)
-    root = staging_dir.resolve()
-    total = 0
-    try:
-        with zipfile.ZipFile(archive_path) as archive:
-            for member in archive.infolist():
-                name = member.filename.replace("\\", "/")
-                if not name or name.endswith("/"):
-                    continue
-                if name.startswith("/") or re.match(r"^[A-Za-z]:", name):
-                    raise UpdatePackageError(f"absolute path in archive: {name}")
-                posix = PurePosixPath(name)
-                if any(part == ".." for part in posix.parts):
-                    raise UpdatePackageError(f"parent path in archive: {name}")
-                mode = (member.external_attr >> 16) & 0o170000
-                if mode == 0o120000:
-                    raise UpdatePackageError(f"symlink in archive: {name}")
-                if member.file_size > MAX_SINGLE_MEMBER_BYTES:
-                    raise UpdatePackageError(f"file is too large: {name}")
-                total += member.file_size
-                if total > MAX_UNCOMPRESSED_BYTES:
-                    raise UpdatePackageError("archive is too large after extraction")
-                dest = (root / name).resolve()
-                if dest != root and root not in dest.parents:
-                    raise UpdatePackageError(f"path escapes staging directory: {name}")
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                with archive.open(member) as source, open(dest, "wb") as target:
-                    shutil.copyfileobj(source, target, 1024 * 1024)
-    except zipfile.BadZipFile as exc:
-        raise UpdatePackageError(f"not a valid zip archive: {exc}") from exc
-
-    candidates = [path.parent for path in root.rglob("CellHub.exe") if path.is_file()]
-    if not candidates:
-        raise UpdatePackageError("CellHub.exe is missing from the update package")
-    candidates.sort(key=lambda path: len(path.parts))
-    return candidates[0]
-
-
-def prepare_update(archive_path: Path, version: str, base_dir: Path | None = None) -> Path:
-    base = Path(base_dir) if base_dir is not None else updates_directory()
-    safe_version = re.sub(r"[^0-9A-Za-z._-]+", "_", str(version or "update"))
-    target = base / safe_version / "stage"
-    if target.exists():
-        shutil.rmtree(target, ignore_errors=True)
-    target.mkdir(parents=True, exist_ok=True)
-    return safe_extract_zip(Path(archive_path), target)
-
-
 def install_directory() -> Path | None:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return None
 
 
-def can_write_directory(path: Path) -> bool:
-    path = Path(path)
-    if not path.is_dir():
-        return False
-    probe = path / f".cellhub-write-test-{os.getpid()}"
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def preflight_installer(
+    installer_path: Path,
+    install_dir: Path,
+    expected_sha256: str,
+    expected_size: int = 0,
+) -> tuple[bool, str]:
+    """Validate the downloaded installer before closing CellHub to run it."""
+    path = Path(installer_path)
+    if not path.is_file():
+        return False, "missing"
+    expected = normalize_sha256(expected_sha256)
+    if not expected:
+        return False, "checksum_missing"
     try:
-        probe.write_text("test", encoding="utf-8")
-        probe.unlink(missing_ok=True)
-        return True
+        size = path.stat().st_size
+        if size <= 0 or (expected_size and size != int(expected_size)):
+            return False, "size"
+        if file_sha256(path) != expected:
+            return False, "checksum"
+        with open(path, "rb") as handle:
+            if handle.read(2) != b"MZ":
+                return False, "invalid"
+        if not Path(install_dir).is_dir():
+            return False, "missing"
+        if shutil.disk_usage(install_dir).free < MIN_FREE_SPACE:
+            return False, "space"
     except OSError:
-        return False
+        return False, "missing"
+    return True, ""
 
 
-_APPLY_SCRIPT = r'''
+_UPDATE_SCRIPT = r'''
 param(
-    [int]$ParentPid,
+    [string]$InstallerPath,
     [string]$InstallDir,
-    [string]$SourceDir,
-    [string]$ExeName,
-    [string]$LogFile
+    [string]$ExePath,
+    [int]$ParentPid,
+    [string]$TitleText,
+    [string]$SubText,
+    [string]$ErrorTitle,
+    [string]$ErrorSub,
+    [string]$LogPath
 )
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+try { [System.Windows.Forms.Application]::EnableVisualStyles() } catch { }
 function Log([string]$Message) {
     try {
-        Add-Content -LiteralPath $LogFile -Value ("{0} {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message) -Encoding UTF8
+        Add-Content -LiteralPath $LogPath -Value ("{0} {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message) -Encoding UTF8
     } catch { }
 }
-function Move-WithRetry([string]$Source, [string]$Destination) {
-    for ($i = 0; $i -lt 60; $i++) {
-        try {
-            Move-Item -LiteralPath $Source -Destination $Destination -Force -ErrorAction Stop
-            return
-        } catch {
-            Start-Sleep -Milliseconds 300
-        }
-    }
-    throw "Could not move $Source to $Destination"
-}
-function Copy-WithRetry([string]$Source, [string]$Destination) {
-    for ($i = 0; $i -lt 60; $i++) {
-        try {
-            Copy-Item -LiteralPath $Source -Destination $Destination -Recurse -Force -ErrorAction Stop
-            return
-        } catch {
-            Start-Sleep -Milliseconds 300
-        }
-    }
-    throw "Could not copy $Source to $Destination"
-}
+$form = New-Object System.Windows.Forms.Form
+$form.Text = 'CellHub'
+$form.ClientSize = New-Object System.Drawing.Size(390, 156)
+$form.StartPosition = 'CenterScreen'
+$form.FormBorderStyle = 'None'
+$form.BackColor = [System.Drawing.ColorTranslator]::FromHtml('#12151C')
+$form.TopMost = $true
+$form.ShowInTaskbar = $true
 try {
-    Log "waiting for process $ParentPid"
-    $deadline = (Get-Date).AddSeconds(60)
-    while ((Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) {
-        Start-Sleep -Milliseconds 250
-    }
-    Start-Sleep -Milliseconds 500
-    Log "applying update from $SourceDir to $InstallDir"
-    $suffix = ".cellhub-old-" + (Get-Date -Format 'yyyyMMddHHmmss')
-    $records = @()
-    $entries = @(Get-ChildItem -LiteralPath $SourceDir -Force)
-    foreach ($item in $entries) {
-        $name = $item.Name
-        if ($name -notin @($ExeName, '_internal')) { continue }
-        $target = Join-Path $InstallDir $name
-        $backup = Join-Path $InstallDir ($name + $suffix)
-        $hadOld = Test-Path -LiteralPath $target
-        $records += @{ Target = $target; Backup = $backup; HadOld = $hadOld }
-        if ($hadOld) {
-            Move-WithRetry $target $backup
+    $accent = New-Object System.Windows.Forms.Panel
+    $accent.Location = New-Object System.Drawing.Point(0, 0)
+    $accent.Size = New-Object System.Drawing.Size(390, 3)
+    $accent.BackColor = [System.Drawing.ColorTranslator]::FromHtml('#3472E0')
+    $form.Controls.Add($accent)
+} catch { }
+$title = New-Object System.Windows.Forms.Label
+$title.Text = $TitleText
+$title.Font = New-Object System.Drawing.Font('Segoe UI Semibold', 16, [System.Drawing.FontStyle]::Bold)
+$title.ForeColor = [System.Drawing.ColorTranslator]::FromHtml('#F2F5FB')
+$title.BackColor = [System.Drawing.Color]::Transparent
+$title.AutoSize = $true
+$title.Location = New-Object System.Drawing.Point(28, 28)
+$form.Controls.Add($title)
+$sub = New-Object System.Windows.Forms.Label
+$sub.Text = $SubText
+$sub.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
+$sub.ForeColor = [System.Drawing.ColorTranslator]::FromHtml('#9BA5B7')
+$sub.BackColor = [System.Drawing.Color]::Transparent
+$sub.AutoSize = $false
+$sub.Size = New-Object System.Drawing.Size(336, 22)
+$sub.Location = New-Object System.Drawing.Point(30, 70)
+$form.Controls.Add($sub)
+$track = New-Object System.Windows.Forms.Panel
+$track.Location = New-Object System.Drawing.Point(30, 112)
+$track.Size = New-Object System.Drawing.Size(330, 6)
+$track.BackColor = [System.Drawing.ColorTranslator]::FromHtml('#252B36')
+$form.Controls.Add($track)
+$bar = New-Object System.Windows.Forms.Panel
+$bar.Location = New-Object System.Drawing.Point(0, 0)
+$bar.Size = New-Object System.Drawing.Size(96, 6)
+$bar.BackColor = [System.Drawing.ColorTranslator]::FromHtml('#4A85EE')
+$track.Controls.Add($bar)
+$clock = [System.Diagnostics.Stopwatch]::StartNew()
+$script:barLeft = -96
+$form.Add_Shown({
+    try {
+        $radius = 14
+        $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+        $path.AddArc(0, 0, $radius * 2, $radius * 2, 180, 90)
+        $path.AddArc($form.Width - $radius * 2, 0, $radius * 2, $radius * 2, 270, 90)
+        $path.AddArc($form.Width - $radius * 2, $form.Height - $radius * 2, $radius * 2, $radius * 2, 0, 90)
+        $path.AddArc(0, $form.Height - $radius * 2, $radius * 2, $radius * 2, 90, 90)
+        $path.CloseFigure()
+        $form.Region = New-Object System.Drawing.Region($path)
+    } catch { }
+    $form.Activate()
+})
+function Pump([int]$Milliseconds = 35) {
+    [System.Windows.Forms.Application]::DoEvents()
+    $phase = ($clock.ElapsedMilliseconds % 1600) / 1600.0
+    $position = [int]($phase * (330.0 + 96.0)) - 96
+    try { $bar.Left = [Math]::Max(-96, [Math]::Min(330, $position)) } catch { }
+    Start-Sleep -Milliseconds $Milliseconds
+    [System.Windows.Forms.Application]::DoEvents()
+}
+$form.Show()
+Log "helper started"
+try {
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Process -Id $ParentPid -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Pump 35 }
+    Start-Sleep -Milliseconds 450
+    Log "launching installer: $InstallerPath"
+    $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', ('/DIR="' + $InstallDir + '"'), ('/LOG="' + $LogPath + '"'))
+    $process = Start-Process -FilePath $InstallerPath -ArgumentList $arguments -PassThru -WindowStyle Hidden
+    while (-not $process.HasExited) { Pump 35 }
+    $code = $process.ExitCode
+    Log "installer exited with code $code"
+    if ($code -eq 0 -or $code -eq 3010) {
+        if (Test-Path -LiteralPath $ExePath) {
+            Start-Sleep -Milliseconds 350
+            Start-Process -FilePath $ExePath -WorkingDirectory $InstallDir
+            Log "restarted $ExePath"
+            $form.Close()
+            exit 0
         }
-        try {
-            Move-WithRetry $item.FullName $target
-        } catch {
-            Copy-WithRetry $item.FullName $target
-            Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction SilentlyContinue
-        }
+        throw "CellHub.exe missing after install"
     }
-    $exePath = Join-Path $InstallDir $ExeName
-    if (-not (Test-Path -LiteralPath $exePath)) {
-        throw "CellHub.exe was not installed"
-    }
-    foreach ($record in $records) {
-        if ($record.HadOld) {
-            Remove-Item -LiteralPath $record.Backup -Recurse -Force -ErrorAction SilentlyContinue
-        }
-    }
-    Log "update applied; starting $exePath"
-    Start-Process -FilePath $exePath -WorkingDirectory $InstallDir
-    exit 0
+    throw "installer exit code $code"
 } catch {
     Log ("update failed: " + $_.Exception.Message)
-    if ($records) {
-        foreach ($record in $records) {
-            try {
-                if (Test-Path -LiteralPath $record.Target) {
-                    Remove-Item -LiteralPath $record.Target -Recurse -Force -ErrorAction SilentlyContinue
-                }
-                if ($record.HadOld -and (Test-Path -LiteralPath $record.Backup)) {
-                    Move-Item -LiteralPath $record.Backup -Destination $record.Target -Recurse -Force -ErrorAction SilentlyContinue
-                }
-            } catch { }
+    try {
+        $title.Text = $ErrorTitle
+        $sub.Text = $ErrorSub
+        $form.Refresh()
+        $until = (Get-Date).AddSeconds(3)
+        while ((Get-Date) -lt $until) { Pump 35 }
+        if (Test-Path -LiteralPath $ExePath) {
+            Start-Process -FilePath $ExePath -WorkingDirectory $InstallDir
+            Log "restarted previous version"
         }
-        Log "previous files restored"
-    }
+    } catch { }
+    try { $form.Close() } catch { }
     exit 1
 }
 '''
 
 
-def launch_package_apply(
-    package_root: Path,
+def launch_installer(
+    installer_path: Path,
     install_dir: Path,
-    parent_pid: int | None = None,
+    exe_path: Path,
+    title_text: str,
+    subtitle_text: str,
+    error_title: str,
+    error_subtitle: str,
     log_path: Path | None = None,
+    parent_pid: int | None = None,
 ) -> bool:
-    package_root = Path(package_root)
+    installer_path = Path(installer_path)
     install_dir = Path(install_dir)
-    exe_name = "CellHub.exe"
-    if not (package_root / exe_name).is_file():
-        logger.warning("Update package root has no %s: %s", exe_name, package_root)
+    exe_path = Path(exe_path)
+    if not installer_path.is_file():
+        logger.warning("Installer not found: %s", installer_path)
         return False
-    if not install_dir.is_dir() or not can_write_directory(install_dir):
-        logger.warning("Install directory is not writable: %s", install_dir)
-        return False
-    log_path = Path(log_path) if log_path else updates_directory() / "apply.log"
+    log_path = Path(log_path) if log_path else updates_directory() / "update.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    script = updates_directory() / "apply_update.ps1"
+    script = updates_directory() / "run_update.ps1"
     script.parent.mkdir(parents=True, exist_ok=True)
-    script.write_text(_APPLY_SCRIPT, encoding="utf-8")
+    script.write_text(_UPDATE_SCRIPT.strip() + "\n", encoding="utf-8")
     flags = 0
     if sys.platform == "win32":
         flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
@@ -438,15 +417,23 @@ def launch_package_apply(
         "Hidden",
         "-File",
         str(script),
-        "-ParentPid",
-        str(parent_pid if parent_pid is not None else os.getpid()),
+        "-InstallerPath",
+        str(installer_path),
         "-InstallDir",
         str(install_dir),
-        "-SourceDir",
-        str(package_root),
-        "-ExeName",
-        exe_name,
-        "-LogFile",
+        "-ExePath",
+        str(exe_path),
+        "-ParentPid",
+        str(parent_pid if parent_pid is not None else os.getpid()),
+        "-TitleText",
+        title_text,
+        "-SubText",
+        subtitle_text,
+        "-ErrorTitle",
+        error_title,
+        "-ErrorSub",
+        error_subtitle,
+        "-LogPath",
         str(log_path),
     ]
     try:
@@ -454,44 +441,4 @@ def launch_package_apply(
         return True
     except OSError as exc:
         logger.warning("Could not start update helper: %s", exc)
-        return False
-
-
-def launch_installer(
-    installer_path: Path,
-    restart_exe: Path | None = None,
-    parent_pid: int | None = None,
-) -> bool:
-    installer_path = Path(installer_path)
-    if not installer_path.exists():
-        logger.warning("Installer not found: %s", installer_path)
-        return False
-    flags = 0
-    if sys.platform == "win32":
-        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
-    try:
-        if restart_exe is not None and Path(restart_exe).exists():
-            pid = parent_pid if parent_pid is not None else os.getpid()
-            script = installer_path.with_suffix(".cmd")
-            script.write_text(
-                "@echo off\r\n"
-                f"powershell.exe -NoProfile -Command \"Wait-Process -Id {pid} -Timeout 60 -ErrorAction SilentlyContinue\"\r\n"
-                f'"{installer_path}" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS\r\n'
-                f'start "" "{restart_exe}"\r\n',
-                encoding="utf-8",
-            )
-            subprocess.Popen(
-                ["cmd", "/c", str(script)],
-                creationflags=flags,
-                close_fds=True,
-            )
-        else:
-            subprocess.Popen(
-                [str(installer_path), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"],
-                creationflags=flags,
-                close_fds=True,
-            )
-        return True
-    except OSError as exc:
-        logger.warning("Could not start installer: %s", exc)
         return False

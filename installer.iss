@@ -37,6 +37,11 @@ ArchitecturesAllowed=x64compatible
 MinVersion=10.0
 CloseApplications=yes
 RestartApplications=no
+UsePreviousAppDir=yes
+UsePreviousGroup=yes
+UsePreviousTasks=yes
+UsePreviousSetupType=yes
+UsePreviousLanguage=yes
 
 [Languages]
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"

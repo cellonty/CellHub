@@ -177,20 +177,18 @@ immediately while loading continues in the background.
 ## In-app updates
 
 Settings -> About -> Check for updates, or the Update badge in the sidebar when a newer GitHub
-release is found at startup. CellHub downloads the update package, verifies its SHA-256 checksum
-and size, unpacks it safely, replaces the application files after closing and starts the new
-version automatically. If the install folder is not writable, the attached installer is run
-silently instead (also with a checksum check) and CellHub restarts automatically.
+release is found at startup. CellHub downloads `CellHubSetup-<version>.exe` from the release and
+checks its size and SHA-256 (GitHub's asset `digest` field or a matching `.sha256` asset), the
+executable header and free disk space before anything is closed or changed.
 
-Release assets used by the updater:
+Once every check has passed, CellHub launches the installer silently with the same install
+folder, Start Menu group, setup type, language and tasks as the previous installation, closes itself and
+shows a small "Updating..." / "Обновляется..." window in the application language. The Inno Setup
+wizard is not shown. When the installer finishes, CellHub starts again automatically. If Windows
+protects the install folder (for example Program Files), the standard UAC prompt may appear once.
 
-- `CellHubUpdate-<version>.zip` - the application bundle to install directly;
-- `CellHubUpdate-<version>.zip.sha256` and `CellHubSetup-<version>.exe.sha256` - checksums
-  (GitHub's asset `digest` field is accepted as well);
-- `CellHubSetup-<version>.exe` - installer for fresh installs and as the fallback.
-
-`tools/package_update.py` creates the ZIP and checksum files; `build.bat` runs it as the last
-build step. A release without a checksum is refused by the updater.
+Downloading the installer manually from GitHub starts the normal branded wizard with all pages.
+A release without an installer asset or without a checksum is refused by the in-app updater.
 
 ## Language
 
