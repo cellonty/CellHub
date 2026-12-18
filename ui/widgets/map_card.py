@@ -100,29 +100,29 @@ def build_card_styles() -> str:
     font-weight: 600;
 }}
 #downloadedBadge {{
-    background-color: rgba(12, 18, 26, 0.24);
+    background-color: rgba(8, 16, 22, 0.28);
     color: {c['success']};
-    border: 1px solid rgba(61, 214, 140, 0.42);
+    border: 1px solid rgba(61, 214, 140, 0.50);
     border-radius: 7px;
     padding: 3px 8px;
     font-size: 10px;
     font-weight: 700;
 }}
 QPushButton#favoriteButton {{
-    background-color: rgba(10, 12, 18, 0.24);
+    background-color: rgba(8, 12, 18, 0.18);
     color: #FFFFFF;
-    border: 1px solid rgba(255, 255, 255, 0.34);
+    border: 1px solid rgba(255, 255, 255, 0.55);
     border-radius: 15px;
     padding: 0;
     font-size: 15px;
 }}
 QPushButton#favoriteButton:hover {{
-    background-color: rgba(10, 12, 18, 0.56);
-    border-color: rgba(255, 255, 255, 0.58);
+    background-color: rgba(8, 12, 18, 0.36);
+    border-color: rgba(255, 255, 255, 0.80);
 }}
 QPushButton#favoriteButton:checked {{
-    background-color: rgba(255, 107, 129, 0.22);
-    border-color: rgba(255, 107, 129, 0.80);
+    background-color: rgba(255, 90, 110, 0.20);
+    border-color: rgba(255, 107, 129, 0.85);
     color: #FF6B81;
 }}
 """
@@ -203,9 +203,10 @@ class MapCard(QFrame):
 
     def apply_styles(self) -> None:
         self.setStyleSheet(build_card_styles())
+        self.preview.setObjectName("cardPreview")
         self.preview.setStyleSheet(
-            f"background-color: {COLORS['card_image_bg']}; border-top-left-radius: {RADIUS}px;"
-            f" border-top-right-radius: {RADIUS}px;"
+            f"QLabel#cardPreview {{ background-color: {COLORS['card_image_bg']};"
+            f" border-top-left-radius: {RADIUS}px; border-top-right-radius: {RADIUS}px; }}"
         )
         self.source_badge.setStyleSheet(
             f"background-color: {COLORS[self._badge_key]}; color: {COLORS['badge_text']};"
@@ -255,9 +256,9 @@ class MapCard(QFrame):
 
         if self._preview_path and self.preview.pixmap() is not None and not self.preview.pixmap().isNull():
             preview_rect = QRectF(0.5, 0.5, self.width() - 1.0, self._preview_height - 1.0)
-            gradient = QLinearGradient(0, self._preview_height * 0.5, 0, self._preview_height)
+            gradient = QLinearGradient(0, self._preview_height * 0.70, 0, self._preview_height)
             gradient.setColorAt(0.0, QColor(0, 0, 0, 0))
-            gradient.setColorAt(1.0, QColor(0, 0, 0, 130))
+            gradient.setColorAt(1.0, QColor(0, 0, 0, 80))
             painter.save()
             painter.setClipRect(preview_rect)
             painter.fillRect(preview_rect, gradient)
