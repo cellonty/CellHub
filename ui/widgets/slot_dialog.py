@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 from config import COLORS
 from i18n import tr
 from modules.files.backup import slot_display_name
+from ui.icons import icon, icon_size
 from ui.styles import build_styles
 
 
@@ -178,6 +179,8 @@ class SlotDialog(QDialog):
 
         use_btn = QPushButton(tr("slots.use"))
         use_btn.setObjectName("useButton")
+        use_btn.setIcon(icon("check_white"))
+        use_btn.setIconSize(icon_size(14))
         use_btn.setMinimumHeight(32)
         use_btn.setCursor(Qt.PointingHandCursor)
         use_btn.clicked.connect(lambda _checked=False, s=slot: self._choose(s))

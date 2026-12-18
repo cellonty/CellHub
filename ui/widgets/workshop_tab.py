@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from config import COLORS
 from i18n import tr
 from ui.animations import fade_in
+from ui.icons import icon, icon_size, pair_icon, pixmap
 from ui.widgets.map_card import MapCard
 
 PAGE_SIZE = 24
@@ -138,7 +139,7 @@ class Pager(QWidget):
         layout.addWidget(self.range_label)
         layout.addStretch()
 
-        self.prev_btn = self._button("‹")
+        self.prev_btn = self._button("chevron_left")
         self.prev_btn.clicked.connect(lambda: self.page_changed.emit(self._page - 1))
         layout.addWidget(self.prev_btn)
 
@@ -148,13 +149,15 @@ class Pager(QWidget):
         self.page_label.setAlignment(Qt.AlignCenter)
         layout.addWidget(self.page_label)
 
-        self.next_btn = self._button("›")
+        self.next_btn = self._button("chevron_right")
         self.next_btn.clicked.connect(lambda: self.page_changed.emit(self._page + 1))
         layout.addWidget(self.next_btn)
 
-    def _button(self, text: str) -> QPushButton:
-        button = QPushButton(text)
+    def _button(self, icon_name: str) -> QPushButton:
+        button = QPushButton("")
         button.setObjectName("pagerButton")
+        button.setIcon(icon(icon_name))
+        button.setIconSize(icon_size(16))
         button.setCursor(Qt.PointingHandCursor)
         button.setFixedSize(34, 30)
         return button
@@ -209,12 +212,17 @@ class WorkshopTab(QWidget):
     def set_preview_lookup(self, lookup) -> None:
         self._preview_lookup = lookup
 
-    def _filter_chip(self, text: str) -> QPushButton:
+    def _filter_chip(
+        self, text: str, off_icon: str | None = None, on_icon: str | None = None
+    ) -> QPushButton:
         button = QPushButton(text)
         button.setObjectName("filterChip")
         button.setCheckable(True)
         button.setCursor(Qt.PointingHandCursor)
         button.setMinimumHeight(30)
+        if off_icon and on_icon:
+            button.setIcon(pair_icon(off_icon, on_icon))
+            button.setIconSize(icon_size(14))
         return button
 
     def _build(self) -> None:
@@ -251,11 +259,15 @@ class WorkshopTab(QWidget):
             filter_layout.addWidget(button)
         self.source_buttons["all"].setChecked(True)
 
-        self.favorites_btn = self._filter_chip(tr("filter.favorites"))
+        self.favorites_btn = self._filter_chip(
+            tr("filter.favorites"), "heart_gray", "heart_red_filled"
+        )
         self.favorites_btn.toggled.connect(self.favorites_only_changed.emit)
         filter_layout.addWidget(self.favorites_btn)
 
-        self.in_library_btn = self._filter_chip(tr("filter.library"))
+        self.in_library_btn = self._filter_chip(
+            tr("filter.library"), "check_gray", "check_link"
+        )
         self.in_library_btn.toggled.connect(self.in_library_only_changed.emit)
         filter_layout.addWidget(self.in_library_btn)
 
@@ -289,9 +301,10 @@ class WorkshopTab(QWidget):
         empty_layout = QVBoxLayout(self.empty_widget)
         empty_layout.setAlignment(Qt.AlignCenter)
         empty_layout.setSpacing(8)
-        glyph = QLabel("◎")
+        glyph = QLabel()
         glyph.setObjectName("workshopEmptyGlyph")
         glyph.setAlignment(Qt.AlignCenter)
+        glyph.setPixmap(pixmap("empty_workshop", 72))
         empty_layout.addWidget(glyph)
         title = QLabel(tr("workshop.empty.title"))
         title.setObjectName("workshopEmptyTitle")
@@ -444,6 +457,7 @@ class WorkshopTab(QWidget):
                         tr("card.download"),
                         "primary",
                         lambda u=uid, n=name: self.download_requested.emit(u, n),
+                        "download_white",
                     )
                 ],
                 favorite=uid in self._favorites,

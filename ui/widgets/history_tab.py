@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from config import COLORS
 from i18n import tr
+from ui.icons import icon, icon_size, pixmap
 
 
 def build_history_styles() -> str:
@@ -138,6 +139,8 @@ class HistoryRow(QFrame):
 
         redownload = QPushButton(tr("history.redownload"))
         redownload.setObjectName("historyAction")
+        redownload.setIcon(icon("rotate_gray"))
+        redownload.setIconSize(icon_size(14))
         redownload.setCursor(Qt.PointingHandCursor)
         redownload.setMinimumHeight(32)
         redownload.clicked.connect(lambda: self.redownload_requested.emit(uid, name))
@@ -185,9 +188,10 @@ class HistoryTab(QWidget):
         empty_layout = QVBoxLayout(self.empty_widget)
         empty_layout.setAlignment(Qt.AlignCenter)
         empty_layout.setSpacing(8)
-        glyph = QLabel("◷")
+        glyph = QLabel()
         glyph.setObjectName("historyEmptyGlyph")
         glyph.setAlignment(Qt.AlignCenter)
+        glyph.setPixmap(pixmap("empty_history", 72))
         empty_layout.addWidget(glyph)
         title = QLabel(tr("history.empty.title"))
         title.setObjectName("historyEmptyTitle")
@@ -207,6 +211,8 @@ class HistoryTab(QWidget):
         footer_layout.addStretch()
         self.clear_btn = QPushButton(tr("history.clear"))
         self.clear_btn.setObjectName("secondaryBtn")
+        self.clear_btn.setIcon(icon("trash_gray"))
+        self.clear_btn.setIconSize(icon_size(15))
         self.clear_btn.setMinimumHeight(36)
         self.clear_btn.setCursor(Qt.PointingHandCursor)
         self.clear_btn.clicked.connect(self._confirm_clear)

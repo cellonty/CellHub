@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from config import COLORS
 from i18n import tr
 from ui.animations import fade_in
+from ui.icons import icon, icon_size, pixmap
 from ui.widgets.map_card import MapCard
 from ui.widgets.workshop_tab import GRID_SPACING, grid_metrics
 
@@ -109,9 +110,10 @@ class LibraryTab(QWidget):
         empty_layout = QVBoxLayout(empty)
         empty_layout.setAlignment(Qt.AlignCenter)
         empty_layout.setSpacing(8)
-        glyph = QLabel("▤")
+        glyph = QLabel()
         glyph.setObjectName("libraryEmptyGlyph")
         glyph.setAlignment(Qt.AlignCenter)
+        glyph.setPixmap(pixmap("empty_library", 72))
         empty_layout.addWidget(glyph)
         title = QLabel(tr("library.empty.title"))
         title.setObjectName("libraryEmptyTitle")
@@ -131,6 +133,8 @@ class LibraryTab(QWidget):
         bottom.setSpacing(10)
 
         self.import_btn = QPushButton(tr("library.import"))
+        self.import_btn.setIcon(icon("folder_gray"))
+        self.import_btn.setIconSize(icon_size(16))
         self.import_btn.setMinimumHeight(38)
         self.import_btn.setCursor(Qt.PointingHandCursor)
         self.import_btn.clicked.connect(self._pick_file)
@@ -140,6 +144,8 @@ class LibraryTab(QWidget):
 
         self.restore_btn = QPushButton(tr("library.restore"))
         self.restore_btn.setObjectName("secondaryBtn")
+        self.restore_btn.setIcon(icon("rotate_gray"))
+        self.restore_btn.setIconSize(icon_size(15))
         self.restore_btn.setMinimumHeight(38)
         self.restore_btn.setCursor(Qt.PointingHandCursor)
         self.restore_btn.clicked.connect(self._confirm_restore)
@@ -213,8 +219,9 @@ class LibraryTab(QWidget):
                         tr("library.activate"),
                         "primary",
                         lambda i=item_id: self.activate_requested.emit(i),
+                        "play_white",
                     ),
-                    (tr("library.delete"), "ghost", lambda i=item_id: self._confirm_delete(i)),
+                    (tr("library.delete"), "ghost", lambda i=item_id: self._confirm_delete(i), "trash_gray"),
                 ],
             )
             card.open_details.connect(lambda _uid, i=item_id: self.details_requested.emit(i))

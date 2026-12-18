@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from config import COLORS
 from i18n import tr
+from ui.icons import icon, icon_size, image_tag
 from ui.styles import build_styles
 from ui.widgets.map_card import format_count, rounded_pixmap
 
@@ -227,9 +228,11 @@ class MapDetailsDialog(QDialog):
         buttons.setContentsMargins(26, 12, 26, 12)
         buttons.setSpacing(10)
 
-        self.favorite_btn = QPushButton("♡  " + tr("favorite.button"))
+        self.favorite_btn = QPushButton(tr("favorite.button"))
         self.favorite_btn.setObjectName("detailsFavorite")
         self.favorite_btn.setCheckable(True)
+        self.favorite_btn.setIcon(icon("heart_red"))
+        self.favorite_btn.setIconSize(icon_size(15))
         self.favorite_btn.setMinimumHeight(42)
         self.favorite_btn.setCursor(Qt.PointingHandCursor)
         self.favorite_btn.clicked.connect(self._on_favorite_clicked)
@@ -237,6 +240,8 @@ class MapDetailsDialog(QDialog):
 
         self.download_btn = QPushButton(tr("card.download"))
         self.download_btn.setObjectName("detailsPrimary")
+        self.download_btn.setIcon(icon("download_white"))
+        self.download_btn.setIconSize(icon_size(16))
         self.download_btn.setMinimumHeight(42)
         self.download_btn.setMinimumWidth(180)
         self.download_btn.setCursor(Qt.PointingHandCursor)
@@ -250,6 +255,8 @@ class MapDetailsDialog(QDialog):
         page_url = str(self.map_data.get("url") or "")
         self.open_btn = QPushButton(tr("details.open_page"))
         self.open_btn.setObjectName("detailsSecondary")
+        self.open_btn.setIcon(icon("external_link_gray"))
+        self.open_btn.setIconSize(icon_size(15))
         self.open_btn.setMinimumHeight(42)
         self.open_btn.setCursor(Qt.PointingHandCursor)
         self.open_btn.setEnabled(bool(page_url))
@@ -288,10 +295,11 @@ class MapDetailsDialog(QDialog):
         c = COLORS
         rating_value = float(details.get("rating") or 0)
         filled_count = int(rating_value)
-        filled = "★" * filled_count
-        empty = "☆" * max(0, 5 - filled_count)
+        filled = image_tag("star_gold", 14) * filled_count
+        empty = image_tag("star_outline", 14) * max(0, 5 - filled_count)
         count = int(details.get("ratings_count") or 0)
 
+        self.stars_label.setTextFormat(Qt.RichText)
         if rating_value <= 0 and not count:
             self.stars_label.setText(
                 f"<span style='color:{c['text_secondary']};font-size:12px'>"
@@ -306,8 +314,7 @@ class MapDetailsDialog(QDialog):
                     f"{label}</span>"
                 )
             self.stars_label.setText(
-                f"<span style='color:{c['star']}'>{filled}</span>"
-                f"<span style='color:{c['border_strong']}'>{empty}</span>"
+                f"{filled}{empty}"
                 f"<span style='color:{c['text_primary']};font-size:13px'>"
                 f"&nbsp;{rating_value:.1f}</span>{count_text}"
             )
@@ -401,14 +408,15 @@ class MapDetailsDialog(QDialog):
     def set_favorite(self, favorite: bool) -> None:
         self.favorite_btn.blockSignals(True)
         self.favorite_btn.setChecked(bool(favorite))
-        self.favorite_btn.setText(("♥  " if favorite else "♡  ") + tr("favorite.button"))
+        self.favorite_btn.setIcon(icon("heart_red_filled" if favorite else "heart_red"))
+        self.favorite_btn.setText(tr("favorite.button"))
         self.favorite_btn.blockSignals(False)
 
     def set_favorite_visible(self, visible: bool) -> None:
         self.favorite_btn.setVisible(visible)
 
     def _on_favorite_clicked(self, checked: bool) -> None:
-        self.favorite_btn.setText(("♥  " if checked else "♡  ") + tr("favorite.button"))
+        self.favorite_btn.setIcon(icon("heart_red_filled" if checked else "heart_red"))
         self.favorite_toggled.emit(self.uid)
 
     def _make_thumb_handler(self, index: int):

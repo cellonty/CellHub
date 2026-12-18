@@ -23,6 +23,7 @@ from config import APP_DATA, COLORS
 from i18n import LANGUAGE_NAMES, LANGUAGES, tr
 from modules import storage
 from modules.files.game_paths import GamePathFinder
+from ui.icons import icon, icon_size
 
 SETTINGS_PATH = APP_DATA / "settings.json"
 
@@ -165,6 +166,8 @@ class SettingsTab(QWidget):
         path_row.addWidget(self.detect_btn)
         self.browse_btn = QPushButton(tr("settings.browse"))
         self.browse_btn.setObjectName("secondaryBtn")
+        self.browse_btn.setIcon(icon("folder_gray"))
+        self.browse_btn.setIconSize(icon_size(15))
         self.browse_btn.setMinimumHeight(36)
         self.browse_btn.clicked.connect(self.browse)
         path_row.addWidget(self.browse_btn)
@@ -185,6 +188,8 @@ class SettingsTab(QWidget):
         data_row.addWidget(self.data_path_input, 1)
         self.open_data_btn = QPushButton(tr("settings.open_folder"))
         self.open_data_btn.setObjectName("secondaryBtn")
+        self.open_data_btn.setIcon(icon("folder_gray"))
+        self.open_data_btn.setIconSize(icon_size(15))
         self.open_data_btn.setMinimumHeight(36)
         self.open_data_btn.clicked.connect(self.open_data_folder)
         data_row.addWidget(self.open_data_btn)
@@ -211,6 +216,8 @@ class SettingsTab(QWidget):
         update_row.setSpacing(12)
         self.check_updates_btn = QPushButton(tr("update.check"))
         self.check_updates_btn.setObjectName("updateButton")
+        self.check_updates_btn.setIcon(icon("refresh_gray"))
+        self.check_updates_btn.setIconSize(icon_size(15))
         self.check_updates_btn.setCursor(Qt.PointingHandCursor)
         self.check_updates_btn.setMinimumHeight(34)
         self.check_updates_btn.clicked.connect(self.check_updates_requested.emit)
@@ -229,6 +236,8 @@ class SettingsTab(QWidget):
         bottom.setContentsMargins(28, 12, 28, 12)
         bottom.addStretch()
         self.save_btn = QPushButton(tr("settings.save"))
+        self.save_btn.setIcon(icon("check_white"))
+        self.save_btn.setIconSize(icon_size(15))
         self.save_btn.setMinimumHeight(38)
         self.save_btn.setMinimumWidth(160)
         self.save_btn.clicked.connect(self.save)
@@ -246,6 +255,7 @@ class SettingsTab(QWidget):
         self.check_updates_btn.setText(
             tr("update.checking") if checking else tr("update.check")
         )
+        self.check_updates_btn.setIcon(icon("refresh_link" if checking else "refresh_gray"))
 
     def open_data_folder(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(APP_DATA)))

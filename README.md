@@ -157,6 +157,8 @@ immediately while loading continues in the background.
 
 - Dark, modern look: gradient sidebar and header, soft ambient glow behind pages, gradient
   primary buttons, hover glow on cards, gradient overlay on covers and staggered card fade-in.
+- Icons are line-style PNGs from [Lucide](https://lucide.dev) (ISC License); the licence text is
+  in `assets/icons/LICENSE.txt`.
 - Layout: sidebar with brand header, icon navigation and an **Update** badge when a newer release
   exists; page header with title and subtitle; adaptive card grid; restyled map page, slot picker,
   downloads panel, help, settings and loading screen.

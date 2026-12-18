@@ -9,13 +9,14 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 from config import COLORS, resource_path
 from i18n import tr
 from modules.storage import APP_VERSION
+from ui.icons import icon, icon_size
 
 NAV_ITEMS = (
-    ("workshop_btn", "nav.workshop", "▦"),
-    ("library_btn", "nav.library", "▤"),
-    ("history_btn", "nav.history", "◷"),
-    ("help_btn", "nav.help", "?"),
-    ("settings_btn", "nav.settings", "⚙"),
+    ("workshop_btn", "nav.workshop", "nav_workshop", "nav_workshop_active"),
+    ("library_btn", "nav.library", "nav_library", "nav_library_active"),
+    ("history_btn", "nav.history", "nav_history", "nav_history_active"),
+    ("help_btn", "nav.help", "nav_help", "nav_help_active"),
+    ("settings_btn", "nav.settings", "nav_settings", "nav_settings_active"),
 )
 
 
@@ -152,9 +153,11 @@ class Sidebar(QWidget):
         nav_layout = QVBoxLayout(nav_holder)
         nav_layout.setContentsMargins(12, 0, 12, 0)
         nav_layout.setSpacing(4)
-        for attr, key, glyph in NAV_ITEMS:
-            button = QPushButton(f"{glyph}   {tr(key)}")
+        for attr, key, normal_icon, _active_icon in NAV_ITEMS:
+            button = QPushButton(tr(key))
             button.setObjectName("navButton")
+            button.setIcon(icon(normal_icon))
+            button.setIconSize(icon_size(18))
             button.setCursor(Qt.PointingHandCursor)
             button.setMinimumHeight(42)
             nav_layout.addWidget(button)
@@ -172,6 +175,8 @@ class Sidebar(QWidget):
         footer.addStretch()
         self.update_btn = QPushButton(tr("update.badge"))
         self.update_btn.setObjectName("updateBadge")
+        self.update_btn.setIcon(icon("refresh_white"))
+        self.update_btn.setIconSize(icon_size(14))
         self.update_btn.setCursor(Qt.PointingHandCursor)
         self.update_btn.hide()
         self.update_btn.clicked.connect(self.update_requested.emit)
@@ -192,8 +197,9 @@ class Sidebar(QWidget):
         return None
 
     def set_active(self, button: QPushButton) -> None:
-        for attr, _key, _glyph in NAV_ITEMS:
+        for attr, _key, normal_icon, active_icon in NAV_ITEMS:
             candidate = getattr(self, attr)
             candidate.setProperty("active", candidate is button)
+            candidate.setIcon(icon(active_icon if candidate is button else normal_icon))
             candidate.style().unpolish(candidate)
             candidate.style().polish(candidate)

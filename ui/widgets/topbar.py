@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushBu
 from config import COLORS
 from i18n import tr
 from ui.animations import fade_in, pulse
+from ui.icons import icon, icon_size
 
 
 def sort_options() -> list[str]:
@@ -105,6 +106,7 @@ class TopBar(QWidget):
         self.search_input.setPlaceholderText(tr("search.placeholder"))
         self.search_input.setMinimumHeight(38)
         self.search_input.setFixedWidth(330)
+        self.search_input.addAction(icon("search_gray"), QLineEdit.ActionPosition.LeadingPosition)
         self.search_input.textChanged.connect(self.search_changed.emit)
         layout.addWidget(self.search_input)
 
@@ -125,6 +127,8 @@ class TopBar(QWidget):
         self.play_btn.setMinimumHeight(40)
         self.play_btn.setMinimumWidth(122)
         self.play_btn.setCursor(Qt.PointingHandCursor)
+        self.play_btn.setIcon(icon("play_white"))
+        self.play_btn.setIconSize(icon_size(16))
         self.play_btn.clicked.connect(self.play_requested.emit)
         layout.addWidget(self.play_btn)
 
@@ -168,6 +172,7 @@ class TopBar(QWidget):
             return
         self._running = running
         self.play_btn.setText(tr("play.running") if running else tr("play.button"))
+        self.play_btn.setIcon(icon("gamepad_gray" if running else "play_white"))
         self.play_btn.setEnabled(not running)
         pulse(self.play_btn, duration=460)
 

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from config import CARD_WIDTH, COLORS
 from i18n import tr
 from ui.animations import animate_progress, mix_color
+from ui.icons import icon, icon_size, image_tag
 
 RADIUS = 16
 PREVIEW_ASPECT = 16 / 9
@@ -127,9 +128,8 @@ QPushButton#favoriteButton:checked {{
 
 
 class PreviewLabel(QLabel):
-    def __init__(self, width: int, height: int, parent: QWidget | None = None):
+    def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self._preview_size = (width, height)
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
@@ -174,12 +174,15 @@ def button_style(kind: str) -> str:
     )
 
 
-def make_button(text: str, kind: str) -> QPushButton:
+def make_button(text: str, kind: str, icon_name: str | None = None) -> QPushButton:
     button = QPushButton(text)
     button.setCursor(Qt.PointingHandCursor)
     button.setMinimumHeight(34)
     button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
     button.setProperty("buttonKind", kind)
+    if icon_name:
+        button.setIcon(icon(icon_name))
+        button.setIconSize(icon_size(15))
     button.setStyleSheet(button_style(kind))
     return button
 
@@ -215,7 +218,7 @@ class MapCard(QFrame):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setCursor(Qt.PointingHandCursor)
         self.setMouseTracking(True)
-        self._button_widgets: list[tuple[QPushButton, str]] = []
+        self._button_widgets: list[tuple[QPushButton, str, str | None]] = []
         self._badge_key = "badge_workshop"
         self._build()
         self.apply_styles()
@@ -231,7 +234,7 @@ class MapCard(QFrame):
             " border-radius: 7px; padding: 3px 9px; font-size: 9px; font-weight: 800;"
             " letter-spacing: 0.7px;"
         )
-        for button, kind in self._button_widgets:
+        for button, kind, _icon_name in self._button_widgets:
             button.setStyleSheet(button_style(kind))
         self.progress_bar.setStyleSheet(
             f"QProgressBar {{ background-color: {COLORS['bg_hover']}; border: none; border-radius: 2px; }}"
@@ -292,7 +295,7 @@ class MapCard(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        self.preview = PreviewLabel(self._card_width, height)
+        self.preview = PreviewLabel()
         self.preview.setFixedSize(self._card_width, height)
         self.preview.setAlignment(Qt.AlignCenter)
         self._render_preview()
@@ -333,31 +336,36 @@ class MapCard(QFrame):
         stats = QHBoxLayout()
         stats.setSpacing(14)
         if rating > 0:
-            rating_label = QLabel(f"★ {rating:.1f}")
+            rating_label = QLabel(f"{image_tag('star_gold', 12)}&nbsp;{rating:.1f}")
             rating_label.setObjectName("cardStat")
+            rating_label.setTextFormat(Qt.RichText)
             stats.addWidget(rating_label)
         if downloads_count > 0:
-            downloads_label = QLabel(f"↓ {format_count(downloads_count)}")
+            downloads_label = QLabel(f"{image_tag('download_gray', 12)}&nbsp;{format_count(downloads_count)}")
             downloads_label.setObjectName("cardStat")
+            downloads_label.setTextFormat(Qt.RichText)
             stats.addWidget(downloads_label)
         stats.addStretch()
         if active_slot:
             from modules.files.backup import slot_display_name
 
-            badge = QLabel(f"● {slot_display_name(active_slot)}")
+            badge = QLabel(f"{image_tag('map_pin_warning', 12)}&nbsp;{slot_display_name(active_slot)}")
             badge.setObjectName("cardSlot")
+            badge.setTextFormat(Qt.RichText)
             stats.addWidget(badge)
         info_layout.addLayout(stats)
 
         if self._buttons:
             row = QHBoxLayout()
             row.setSpacing(8)
-            for text, kind, callback in self._buttons:
-                button = make_button(text, kind)
+            for spec in self._buttons:
+                text, kind, callback = spec[0], spec[1], spec[2]
+                icon_name = spec[3] if len(spec) > 3 else None
+                button = make_button(text, kind, icon_name)
                 button.clicked.connect(lambda _checked=False, cb=callback: cb())
                 if kind == "primary":
                     self._primary_button = button
-                self._button_widgets.append((button, kind))
+                self._button_widgets.append((button, kind, icon_name))
                 row.addWidget(button, 1)
             info_layout.addLayout(row)
 
@@ -374,8 +382,9 @@ class MapCard(QFrame):
 
         layout.addWidget(info)
 
-        self.downloaded_badge = QLabel(tr("card.downloaded"), self.preview)
+        self.downloaded_badge = QLabel(f"{image_tag('check_green', 10)}&nbsp;{tr('card.downloaded')}", self.preview)
         self.downloaded_badge.setObjectName("downloadedBadge")
+        self.downloaded_badge.setTextFormat(Qt.RichText)
         self.downloaded_badge.hide()
         self.downloaded_badge.adjustSize()
         self.downloaded_badge.move(10, height - self.downloaded_badge.height() - 10)
@@ -385,6 +394,7 @@ class MapCard(QFrame):
         self.favorite_btn.setCheckable(True)
         self.favorite_btn.setCursor(Qt.PointingHandCursor)
         self.favorite_btn.setFixedSize(30, 30)
+        self.favorite_btn.setIconSize(icon_size(16))
         self.favorite_btn.setToolTip(tr("card.favorite"))
         self.favorite_btn.move(self._card_width - 40, 10)
         self.favorite_btn.clicked.connect(self._on_favorite_clicked)
@@ -398,12 +408,12 @@ class MapCard(QFrame):
         self._favorite = bool(favorite)
         self.favorite_btn.blockSignals(True)
         self.favorite_btn.setChecked(bool(favorite))
-        self.favorite_btn.setText("♥" if favorite else "♡")
+        self.favorite_btn.setIcon(icon("heart_red_filled" if favorite else "heart_white"))
         self.favorite_btn.blockSignals(False)
 
     def _on_favorite_clicked(self, checked: bool) -> None:
         self._favorite = bool(checked)
-        self.favorite_btn.setText("♥" if checked else "♡")
+        self.favorite_btn.setIcon(icon("heart_red_filled" if checked else "heart_white"))
         self.favorite_toggled.emit(str(self.map_data.get("uid") or self.map_data.get("id") or ""))
 
     def mousePressEvent(self, event) -> None:
