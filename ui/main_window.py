@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QPushButton, QStackedWid
 from config import resource_path
 from i18n import tr
 from ui.styles import build_styles
+from ui.animations import reveal_page
 from ui.widgets.downloads_tab import DownloadsTab
 from ui.widgets.help_tab import HelpTab
 from ui.widgets.history_tab import HistoryTab
@@ -165,6 +166,7 @@ class MainWindow(QMainWindow):
         dialog.setParent(self.stacked)
         self.stacked.addWidget(dialog)
         self.stacked.setCurrentWidget(dialog)
+        reveal_page(dialog, duration=180)
         dialog.finished.connect(lambda *_: self.close_details(dialog))
 
     def close_details(self, dialog) -> None:
