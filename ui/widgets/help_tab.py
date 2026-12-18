@@ -44,30 +44,64 @@ FAQ = [
 ]
 
 
+def build_help_styles() -> str:
+    c = COLORS
+    return f"""
+#helpPage {{
+    background-color: {c['bg_main']};
+}}
+#helpSearch {{
+    min-height: 38px;
+    padding: 0 14px;
+    border-radius: 10px;
+}}
+#helpSection {{
+    color: {c['text_muted']};
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.4px;
+    margin-top: 10px;
+}}
+#faqCard {{
+    background-color: {c['bg_card']};
+    border: 1px solid {c['border']};
+    border-radius: 12px;
+}}
+#faqQuestion {{
+    color: {c['text_primary']};
+    font-size: 13px;
+    font-weight: 700;
+}}
+#faqAnswer {{
+    color: {c['text_secondary']};
+    font-size: 12px;
+}}
+#helpEmpty {{
+    color: {c['text_secondary']};
+    font-size: 13px;
+    padding: 32px;
+}}
+"""
+
+
 class FaqEntry(QFrame):
     def __init__(self, question: str, answer: str, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setStyleSheet(
-            f"FaqEntry {{ background-color: {COLORS['bg_card']}; border-radius: 10px; }}"
-        )
+        self.setObjectName("faqCard")
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 12, 16, 12)
+        layout.setContentsMargins(18, 14, 18, 14)
         layout.setSpacing(6)
 
         self.question_label = QLabel(question)
+        self.question_label.setObjectName("faqQuestion")
         self.question_label.setWordWrap(True)
-        self.question_label.setStyleSheet(
-            f"color: {COLORS['text_primary']}; font-size: 13px; font-weight: 700;"
-        )
         layout.addWidget(self.question_label)
 
         self.answer_label = QLabel(answer)
+        self.answer_label.setObjectName("faqAnswer")
         self.answer_label.setWordWrap(True)
         self.answer_label.setTextFormat(Qt.RichText)
         self.answer_label.setOpenExternalLinks(True)
-        self.answer_label.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-size: 12px; line-height: 150%;"
-        )
         layout.addWidget(self.answer_label)
 
     def matches(self, query: str) -> bool:
@@ -80,9 +114,11 @@ class FaqEntry(QFrame):
 class HelpTab(QWidget):
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
+        self.setObjectName("helpPage")
         self._entries: list[FaqEntry] = []
         self._section_labels: list[tuple[QLabel, list[FaqEntry]]] = []
         self._build()
+        self.refresh_theme()
 
     def _build(self) -> None:
         layout = QVBoxLayout(self)
@@ -91,18 +127,13 @@ class HelpTab(QWidget):
 
         header = QWidget()
         header_layout = QVBoxLayout(header)
-        header_layout.setContentsMargins(22, 18, 22, 10)
+        header_layout.setContentsMargins(24, 18, 24, 10)
         header_layout.setSpacing(10)
 
-        title = QLabel(tr("help.title"))
-        title.setStyleSheet(
-            f"color: {COLORS['text_primary']}; font-size: 20px; font-weight: 800;"
-        )
-        header_layout.addWidget(title)
-
         self.search_input = QLineEdit()
+        self.search_input.setObjectName("helpSearch")
         self.search_input.setPlaceholderText(tr("help.search"))
-        self.search_input.setMinimumHeight(36)
+        self.search_input.setMinimumHeight(38)
         self.search_input.setMaximumWidth(420)
         self.search_input.textChanged.connect(self._apply_filter)
         header_layout.addWidget(self.search_input)
@@ -111,20 +142,16 @@ class HelpTab(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.NoFrame)
-        scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
 
         container = QWidget()
         container.setStyleSheet("background: transparent;")
         self.content = QVBoxLayout(container)
-        self.content.setContentsMargins(22, 6, 22, 22)
+        self.content.setContentsMargins(24, 4, 24, 24)
         self.content.setSpacing(10)
 
         for section_key, items in FAQ:
             section_label = QLabel(tr(section_key))
-            section_label.setStyleSheet(
-                f"color: {COLORS['text_primary']}; font-size: 14px; font-weight: 700;"
-                " margin-top: 8px;"
-            )
+            section_label.setObjectName("helpSection")
             self.content.addWidget(section_label)
             section_entries = []
             for question_key, answer_key in items:
@@ -135,16 +162,17 @@ class HelpTab(QWidget):
             self._section_labels.append((section_label, section_entries))
 
         self.empty_label = QLabel(tr("help.nothing_found"))
+        self.empty_label.setObjectName("helpEmpty")
         self.empty_label.setAlignment(Qt.AlignCenter)
-        self.empty_label.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-size: 12px; padding: 24px;"
-        )
         self.empty_label.hide()
         self.content.addWidget(self.empty_label)
         self.content.addStretch()
 
         scroll.setWidget(container)
         layout.addWidget(scroll, 1)
+
+    def refresh_theme(self) -> None:
+        self.setStyleSheet(build_help_styles())
 
     def _apply_filter(self) -> None:
         query = self.search_input.text().strip().lower()

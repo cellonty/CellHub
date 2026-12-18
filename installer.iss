@@ -1,8 +1,8 @@
 ﻿[Setup]
 AppId={{8F3C1D6A-4B7E-4C2A-9E51-7A2D3B6C0F14}
 AppName=CellHub
-AppVersion=1.2.3
-AppVerName=CellHub 1.2.3
+AppVersion=1.2.4
+AppVerName=CellHub 1.2.4
 AppPublisher=CellHub
 AppPublisherURL=https://github.com/cellonty/CellHub
 AppSupportURL=https://github.com/cellonty/CellHub/issues
@@ -12,7 +12,7 @@ DefaultGroupName=CellHub
 DisableProgramGroupPage=yes
 LicenseFile=LICENSE
 OutputDir=installer_output
-OutputBaseFilename=CellHubSetup-1.2.3
+OutputBaseFilename=CellHubSetup-1.2.4
 SetupIconFile=assets\logo.ico
 UninstallDisplayIcon={app}\CellHub.exe
 UninstallDisplayName=CellHub

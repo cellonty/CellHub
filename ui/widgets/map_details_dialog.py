@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -16,27 +17,92 @@ from PySide6.QtWidgets import (
 
 from config import COLORS
 from i18n import tr
-from ui.styles import STYLES
+from ui.styles import build_styles
 from ui.widgets.map_card import format_count, rounded_pixmap
 
-DETAILS_WIDTH = 760
+DETAILS_WIDTH = 860
 THUMB_WIDTH = 128
 THUMB_HEIGHT = 72
 
-DIALOG_STYLES = f"""
-QDialog {{ background-color: {COLORS['bg_main']}; }}
-QLabel {{ color: {COLORS['text_primary']}; background: transparent; }}
-QScrollArea {{ border: none; background: transparent; }}
-QPushButton {{ background-color: {COLORS['accent']}; color: #FFFFFF; border: none;
-               border-radius: 6px; padding: 10px 22px; font-size: 13px; font-weight: 600; }}
-QPushButton:hover {{ background-color: {COLORS['accent_hover']}; }}
-QPushButton:disabled {{ background-color: {COLORS['bg_hover']}; color: {COLORS['text_secondary']}; }}
-QPushButton#secondary {{ background-color: {COLORS['bg_card']}; color: {COLORS['text_primary']};
-                          border: 1px solid #3A3A42; }}
-QPushButton#secondary:hover {{ background-color: {COLORS['bg_hover']}; }}
-QScrollBar:vertical {{ background-color: {COLORS['bg_main']}; width: 10px; border-radius: 5px; }}
-QScrollBar::handle:vertical {{ background-color: {COLORS['bg_card']}; border-radius: 5px; }}
-QScrollBar::handle:vertical:hover {{ background-color: {COLORS['bg_hover']}; }}
+
+def build_details_styles() -> str:
+    c = COLORS
+    return f"""
+#detailsBody {{
+    background-color: {c['bg_main']};
+}}
+#detailsTitle {{
+    color: {c['text_primary']};
+    font-size: 24px;
+    font-weight: 800;
+}}
+#detailsAuthor {{
+    color: {c['text_secondary']};
+    font-size: 13px;
+}}
+#detailsMeta {{
+    color: {c['text_muted']};
+    font-size: 12px;
+}}
+#detailsStats {{
+    background-color: {c['chip_bg']};
+    border-radius: 9px;
+    color: {c['text_secondary']};
+    font-size: 12px;
+    font-weight: 600;
+    padding: 7px 12px;
+}}
+#detailsSection {{
+    color: {c['text_muted']};
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 1.3px;
+}}
+#detailsDescription {{
+    color: {c['text_secondary']};
+    font-size: 13px;
+}}
+#detailsDivider {{
+    background-color: {c['border']};
+    max-height: 1px;
+    min-height: 1px;
+}}
+#detailsHeroPlaceholder {{
+    background-color: {c['card_image_bg']};
+    color: {c['text_secondary']};
+    font-size: 13px;
+}}
+QPushButton#detailsSecondary {{
+    background-color: {c['bg_card']};
+    color: {c['text_primary']};
+    border: 1px solid {c['border_strong']};
+    border-radius: 10px;
+    padding: 10px 20px;
+    font-size: 13px;
+    font-weight: 600;
+}}
+QPushButton#detailsSecondary:hover {{
+    background-color: {c['bg_hover']};
+    border-color: {c['accent']};
+}}
+QPushButton#detailsPrimary {{
+    background-color: {c['accent']};
+    color: {c['on_accent']};
+    border: none;
+    border-radius: 10px;
+    padding: 10px 22px;
+    font-size: 13px;
+    font-weight: 700;
+}}
+QPushButton#detailsPrimary:hover {{ background-color: {c['accent_hover']}; }}
+QPushButton#detailsPrimary:disabled {{
+    background-color: {c['bg_hover']};
+    color: {c['text_muted']};
+}}
+#pageFooter {{
+    background-color: {c['bg_sidebar']};
+    border-top: 1px solid {c['border']};
+}}
 """
 
 
@@ -56,11 +122,11 @@ class MapDetailsDialog(QDialog):
         screen = parent.screen() if parent is not None else self.screen()
         area = screen.availableGeometry()
         self._width = min(DETAILS_WIDTH, area.width() - 48)
-        self._cover_height = min(360, self._width * 9 // 16, area.height() * 2 // 5)
+        self._cover_height = min(420, self._width * 9 // 16, area.height() * 2 // 5)
         self.setFixedWidth(self._width)
-        self.setStyleSheet(STYLES + DIALOG_STYLES)
+        self.setStyleSheet(build_styles() + build_details_styles())
         self._build(preview_path)
-        self.resize(self._width, min(680, area.height() - 64))
+        self.resize(self._width, min(720, area.height() - 64))
 
     def _build(self, preview_path: Path | None) -> None:
         root = QVBoxLayout(self)
@@ -70,36 +136,26 @@ class MapDetailsDialog(QDialog):
         self.big_preview = QLabel()
         self.big_preview.setFixedSize(self._width, self._cover_height)
         self.big_preview.setAlignment(Qt.AlignCenter)
-        if preview_path is not None and Path(preview_path).exists():
-            pixmap = QPixmap(str(preview_path))
-            if not pixmap.isNull():
-                self.big_preview.setPixmap(
-                    pixmap.scaled(self._width, self._cover_height, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-                )
-            else:
-                self._preview_placeholder()
-        else:
-            self._preview_placeholder()
+        self._show_cover(preview_path)
         root.addWidget(self.big_preview)
 
         self.thumbs_widget = QWidget()
         self.thumbs_row = QHBoxLayout(self.thumbs_widget)
-        self.thumbs_row.setContentsMargins(0, 0, 0, 0)
+        self.thumbs_row.setContentsMargins(24, 10, 24, 0)
         self.thumbs_row.setSpacing(6)
         root.addWidget(self.thumbs_widget)
         self.thumbs_widget.hide()
 
         info = QWidget()
-        info.setStyleSheet(f"background-color: {COLORS['bg_main']};")
+        info.setObjectName("detailsBody")
         layout = QVBoxLayout(info)
-        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setContentsMargins(26, 18, 26, 14)
         layout.setSpacing(10)
 
         head = QHBoxLayout()
+        head.setSpacing(14)
         self.title_label = QLabel(str(self.map_data.get("name") or ""))
-        self.title_label.setStyleSheet(
-            f"color: {COLORS['text_primary']}; font-size: 22px; font-weight: 700; background: transparent;"
-        )
+        self.title_label.setObjectName("detailsTitle")
         self.title_label.setWordWrap(True)
         head.addWidget(self.title_label, 1)
 
@@ -109,41 +165,36 @@ class MapDetailsDialog(QDialog):
         layout.addLayout(head)
 
         self.author_label = QLabel("")
+        self.author_label.setObjectName("detailsAuthor")
         self.author_label.setTextFormat(Qt.RichText)
         self.author_label.setOpenExternalLinks(True)
-        self.author_label.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-size: 13px; background: transparent;"
-        )
         layout.addWidget(self.author_label)
 
         self.meta_label = QLabel("")
+        self.meta_label.setObjectName("detailsMeta")
         self.meta_label.setWordWrap(True)
-        self.meta_label.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-size: 12px; background: transparent;"
-        )
         layout.addWidget(self.meta_label)
 
         self.stats_label = QLabel("")
-        self.stats_label.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-size: 12px; background: transparent;"
-        )
-        layout.addWidget(self.stats_label)
+        self.stats_label.setObjectName("detailsStats")
+        layout.addWidget(self.stats_label, 0, Qt.AlignLeft)
+
+        divider = QFrame()
+        divider.setObjectName("detailsDivider")
+        divider.setFixedHeight(1)
+        layout.addWidget(divider)
 
         self.description_title = QLabel(tr("details.description"))
-        self.description_title.setStyleSheet(
-            f"color: {COLORS['text_primary']}; font-size: 14px; font-weight: 600;"
-            " background: transparent; margin-top: 6px;"
-        )
+        self.description_title.setObjectName("detailsSection")
         layout.addWidget(self.description_title)
 
         self.description_label = QLabel(tr("details.loading"))
+        self.description_label.setObjectName("detailsDescription")
         self.description_label.setTextFormat(Qt.RichText)
         self.description_label.setOpenExternalLinks(True)
         self.description_label.setWordWrap(True)
         self.description_label.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        self.description_label.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-size: 13px; background: transparent;"
-        )
+        self.description_label.setContentsMargins(0, 0, 8, 0)
 
         self.description_scroll = QScrollArea()
         self.description_scroll.setWidgetResizable(True)
@@ -151,12 +202,17 @@ class MapDetailsDialog(QDialog):
         self.description_scroll.setMinimumHeight(72)
         layout.addWidget(self.description_scroll, 1)
 
-        buttons = QHBoxLayout()
+        footer = QWidget()
+        footer.setObjectName("pageFooter")
+        buttons = QHBoxLayout(footer)
+        buttons.setContentsMargins(26, 12, 26, 12)
         buttons.setSpacing(10)
 
         self.download_btn = QPushButton(tr("card.download"))
-        self.download_btn.setMinimumHeight(40)
+        self.download_btn.setObjectName("detailsPrimary")
+        self.download_btn.setMinimumHeight(42)
         self.download_btn.setMinimumWidth(180)
+        self.download_btn.setCursor(Qt.PointingHandCursor)
         self.download_btn.clicked.connect(
             lambda: self.download_requested.emit(
                 self.uid, str(self.map_data.get("name") or self.item_id)
@@ -165,30 +221,36 @@ class MapDetailsDialog(QDialog):
         buttons.addWidget(self.download_btn)
 
         page_url = str(self.map_data.get("url") or "")
-
-        open_btn = QPushButton(tr("details.open_page"))
-        open_btn.setObjectName("secondary")
-        open_btn.setMinimumHeight(40)
-        open_btn.setCursor(Qt.PointingHandCursor)
-        open_btn.setEnabled(bool(page_url))
-        open_btn.clicked.connect(
+        self.open_btn = QPushButton(tr("details.open_page"))
+        self.open_btn.setObjectName("detailsSecondary")
+        self.open_btn.setMinimumHeight(42)
+        self.open_btn.setCursor(Qt.PointingHandCursor)
+        self.open_btn.setEnabled(bool(page_url))
+        self.open_btn.clicked.connect(
             lambda _checked=False, url=page_url: QDesktopServices.openUrl(QUrl(url)) if url else None
         )
-        buttons.addWidget(open_btn)
+        buttons.addWidget(self.open_btn)
         buttons.addStretch()
-        footer = QWidget()
-        footer.setObjectName("pageFooter")
-        buttons.setContentsMargins(20, 12, 20, 12)
-        footer.setLayout(buttons)
 
         root.addWidget(info, 1)
         root.addWidget(footer)
 
+    def _show_cover(self, path: Path | None) -> None:
+        if path is not None and Path(path).exists():
+            pixmap = QPixmap(str(path))
+            if not pixmap.isNull():
+                self.big_preview.setPixmap(
+                    rounded_pixmap(pixmap, self._width, self._cover_height, 0)
+                )
+                return
+        self._preview_placeholder()
+
     def _preview_placeholder(self) -> None:
-        self.big_preview.setText(tr("details.no_cover"))
+        self.big_preview.setObjectName("detailsHeroPlaceholder")
         self.big_preview.setStyleSheet(
-            f"background-color: #0C0C0E; color: {COLORS['text_secondary']}; font-size: 13px;"
+            f"background-color: {COLORS['card_image_bg']}; color: {COLORS['text_secondary']}; font-size: 13px;"
         )
+        self.big_preview.setText(tr("details.no_cover"))
 
     def populate(self, details: dict) -> None:
         name = details.get("name") or self.map_data.get("name")
@@ -196,6 +258,7 @@ class MapDetailsDialog(QDialog):
             self.title_label.setText(str(name))
             self.setWindowTitle(str(name))
 
+        c = COLORS
         rating_value = float(details.get("rating") or 0)
         filled_count = int(rating_value)
         filled = "★" * filled_count
@@ -204,7 +267,7 @@ class MapDetailsDialog(QDialog):
 
         if rating_value <= 0 and not count:
             self.stars_label.setText(
-                f"<span style='color:{COLORS['text_secondary']};font-size:12px'>"
+                f"<span style='color:{c['text_secondary']};font-size:12px'>"
                 f"{tr('details.no_ratings')}</span>"
             )
         else:
@@ -212,13 +275,13 @@ class MapDetailsDialog(QDialog):
             if count:
                 label = tr("details.ratings", count=f"{count:,}").replace(",", " ")
                 count_text = (
-                    f" &nbsp;<span style='color:{COLORS['text_secondary']};font-size:12px'>"
+                    f" &nbsp;<span style='color:{c['text_secondary']};font-size:12px'>"
                     f"{label}</span>"
                 )
             self.stars_label.setText(
-                f"<span style='color:#FFC107'>{filled}</span>"
-                f"<span style='color:#3A3A42'>{empty}</span>"
-                f"<span style='color:{COLORS['text_primary']};font-size:13px'>"
+                f"<span style='color:{c['star']}'>{filled}</span>"
+                f"<span style='color:{c['border_strong']}'>{empty}</span>"
+                f"<span style='color:{c['text_primary']};font-size:13px'>"
                 f"&nbsp;{rating_value:.1f}</span>{count_text}"
             )
 
@@ -226,8 +289,8 @@ class MapDetailsDialog(QDialog):
         author_url = str(details.get("author_url") or "")
         if author_url:
             self.author_label.setText(
-                f"<span style='color:{COLORS['text_secondary']}'>{tr('details.author')}</span> "
-                f"<a href='{author_url}' style='color:{COLORS['accent']};text-decoration:none'>{author}</a>"
+                f"<span style='color:{c['text_secondary']}'>{tr('details.author')}</span> "
+                f"<a href='{author_url}' style='color:{c['link']};text-decoration:none'>{author}</a>"
             )
         else:
             self.author_label.setText(f"{tr('details.author')} {author}")
@@ -259,7 +322,7 @@ class MapDetailsDialog(QDialog):
         description_html = (details.get("description_html") or "").strip()
         if description_html:
             self.description_label.setText(
-                f"<div style='color:{COLORS['text_secondary']};font-size:13px;line-height:1.45'>"
+                f"<div style='color:{c['text_secondary']};font-size:13px;line-height:1.5'>"
                 f"{description_html}</div>"
             )
         else:
@@ -294,7 +357,7 @@ class MapDetailsDialog(QDialog):
             thumb.setAlignment(Qt.AlignCenter)
             pixmap = QPixmap(str(path))
             if not pixmap.isNull():
-                thumb.setPixmap(rounded_pixmap(pixmap, THUMB_WIDTH, THUMB_HEIGHT, 4))
+                thumb.setPixmap(rounded_pixmap(pixmap, THUMB_WIDTH, THUMB_HEIGHT, 6))
             thumb.setCursor(Qt.PointingHandCursor)
             thumb.setStyleSheet("border: 2px solid transparent;")
             thumb.mousePressEvent = self._make_thumb_handler(index)
@@ -321,7 +384,7 @@ class MapDetailsDialog(QDialog):
         pixmap = QPixmap(str(self._gallery[index]))
         if not pixmap.isNull():
             self.big_preview.setPixmap(
-                pixmap.scaled(self._width, self._cover_height, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                rounded_pixmap(pixmap, self._width, self._cover_height, 0)
             )
         for position, thumb in enumerate(self._thumb_labels):
             border_color = COLORS["accent"] if position == index else "transparent"

@@ -59,6 +59,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo Done: installer_output\CellHubSetup-1.2.3.exe
+echo Done: installer_output\CellHubSetup-1.2.4.exe
 echo.
 pause

@@ -1,4 +1,3 @@
-from dataclasses import dataclass
 import os
 import sys
 from pathlib import Path
@@ -51,26 +50,39 @@ for directory in (APP_DATA, MAPS_DIR, BACKUP_DIR):
 DEFAULT_MAP_FILE = "Labs_Underpass_P.upk"
 
 COLORS = {
-    "bg_main": "#111318",
-    "bg_sidebar": "#171A21",
-    "bg_card": "#20242D",
-    "bg_hover": "#2B303B",
-    "accent": "#3686F5",
-    "accent_hover": "#57A0FF",
-    "text_primary": "#F3F6FC",
-    "text_secondary": "#A6B0C2",
-    "success": "#32D296",
-    "warning": "#F4B740",
-    "error": "#FF647C",
+    "bg_main": "#0E1015",
+    "bg_sidebar": "#12151C",
+    "bg_card": "#181C24",
+    "bg_card_alt": "#1D222C",
+    "bg_hover": "#242A36",
+    "bg_input": "#151920",
+    "border": "#252B36",
+    "border_strong": "#343C4A",
+    "accent": "#3472E0",
+    "accent_hover": "#4A85EE",
+    "accent_pressed": "#2A5FC0",
+    "link": "#7DADFF",
+    "accent_soft": "rgba(52, 114, 224, 0.20)",
+    "text_primary": "#F2F5FB",
+    "text_secondary": "#9BA5B7",
+    "text_muted": "#7B8699",
+    "on_accent": "#FFFFFF",
+    "success": "#3DD68C",
+    "success_soft": "rgba(61, 214, 140, 0.14)",
+    "warning": "#F5B94A",
+    "warning_soft": "rgba(245, 185, 74, 0.14)",
+    "error": "#FF6B81",
+    "error_soft": "rgba(255, 107, 129, 0.14)",
+    "star": "#FFC94D",
+    "chip_bg": "#212734",
+    "scrollbar": "#333B4A",
+    "scrollbar_hover": "#4C8DFF",
+    "badge_bakkes": "#8A5CF6",
+    "badge_leth": "#F08A3C",
+    "badge_workshop": "#3B82F6",
+    "badge_text": "#FFFFFF",
+    "card_image_bg": "#0B0D11",
+    "hero_glow": "rgba(76, 141, 255, 0.10)",
+    "shadow": "rgba(0, 0, 0, 110)",
 }
 CARD_WIDTH = 280
-CARD_HEIGHT = 158
-
-
-@dataclass
-class DownloadProgress:
-    item_id: str
-    name: str
-    progress: float = 0.0
-    status: str = "queued"
-    error: str | None = None

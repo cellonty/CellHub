@@ -18,9 +18,33 @@ from PySide6.QtWidgets import (
 from config import COLORS
 from i18n import tr
 from ui.widgets.map_card import MapCard
+from ui.widgets.workshop_tab import GRID_SPACING, grid_metrics
 
-MAX_STAGGERED_CARDS = 24
-STAGGER_STEP = 22
+
+def build_library_styles() -> str:
+    c = COLORS
+    return f"""
+#libraryPage {{
+    background-color: {c['bg_main']};
+}}
+#libraryEmptyGlyph {{
+    color: {c['text_muted']};
+    font-size: 44px;
+}}
+#libraryEmptyTitle {{
+    color: {c['text_primary']};
+    font-size: 18px;
+    font-weight: 700;
+}}
+#libraryEmptyHint {{
+    color: {c['text_secondary']};
+    font-size: 12px;
+}}
+#pageFooter {{
+    background-color: {c['bg_sidebar']};
+    border-top: 1px solid {c['border']};
+}}
+"""
 
 
 class LibraryTab(QWidget):
@@ -32,11 +56,13 @@ class LibraryTab(QWidget):
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
+        self.setObjectName("libraryPage")
         self._maps: list[dict] = []
         self._maps_dir: Path | None = None
         self._columns = 0
         self._card_width = 0
         self._build()
+        self.refresh_theme()
 
     def _build(self) -> None:
         layout = QVBoxLayout(self)
@@ -46,66 +72,68 @@ class LibraryTab(QWidget):
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.scroll.setFrameShape(QScrollArea.NoFrame)
-        self.scroll.setStyleSheet(f"background-color: {COLORS['bg_main']}; border: none;")
 
         self.container = QWidget()
-        self.container.setStyleSheet(f"background-color: {COLORS['bg_main']};")
+        self.container.setStyleSheet("background: transparent;")
         self.grid = QGridLayout(self.container)
         self.grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        self.grid.setContentsMargins(20, 20, 20, 20)
-        self.grid.setHorizontalSpacing(18)
-        self.grid.setVerticalSpacing(18)
+        self.grid.setContentsMargins(24, 20, 24, 20)
+        self.grid.setHorizontalSpacing(GRID_SPACING)
+        self.grid.setVerticalSpacing(GRID_SPACING)
         self.scroll.setWidget(self.container)
         layout.addWidget(self.scroll, 1)
 
         empty = QWidget()
         empty_layout = QVBoxLayout(empty)
         empty_layout.setAlignment(Qt.AlignCenter)
+        empty_layout.setSpacing(8)
+        glyph = QLabel("▤")
+        glyph.setObjectName("libraryEmptyGlyph")
+        glyph.setAlignment(Qt.AlignCenter)
+        empty_layout.addWidget(glyph)
         title = QLabel(tr("library.empty.title"))
+        title.setObjectName("libraryEmptyTitle")
         title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet(f"color: {COLORS['text_primary']}; font-size: 16px; font-weight: 600;")
-        hint = QLabel(tr("library.empty.hint"))
-        hint.setAlignment(Qt.AlignCenter)
-        hint.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 12px;")
         empty_layout.addWidget(title)
+        hint = QLabel(tr("library.empty.hint"))
+        hint.setObjectName("libraryEmptyHint")
+        hint.setAlignment(Qt.AlignCenter)
         empty_layout.addWidget(hint)
         self.empty_widget = empty
         layout.addWidget(self.empty_widget, 1)
 
-        bottom = QHBoxLayout()
-        bottom.setContentsMargins(20, 12, 20, 12)
+        footer = QWidget()
+        footer.setObjectName("pageFooter")
+        bottom = QHBoxLayout(footer)
+        bottom.setContentsMargins(24, 12, 24, 12)
         bottom.setSpacing(10)
 
         self.import_btn = QPushButton(tr("library.import"))
-        self.import_btn.setMinimumHeight(36)
+        self.import_btn.setMinimumHeight(38)
         self.import_btn.setCursor(Qt.PointingHandCursor)
-        self.import_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {COLORS['accent']}; color: #FFFFFF; border: none;"
-            " border-radius: 6px; padding: 8px 16px; font-size: 12px; font-weight: 600; }"
-            f"QPushButton:hover {{ background-color: {COLORS['accent_hover']}; }}"
-        )
         self.import_btn.clicked.connect(self._pick_file)
         bottom.addWidget(self.import_btn)
 
         bottom.addStretch()
 
         self.restore_btn = QPushButton(tr("library.restore"))
-        self.restore_btn.setMinimumHeight(36)
+        self.restore_btn.setObjectName("secondaryBtn")
+        self.restore_btn.setMinimumHeight(38)
         self.restore_btn.setCursor(Qt.PointingHandCursor)
-        self.restore_btn.setStyleSheet(
-            f"QPushButton {{ background-color: {COLORS['bg_card']}; color: {COLORS['text_primary']};"
-            " border: 1px solid #3A3A42; border-radius: 6px; padding: 8px 16px;"
-            " font-size: 12px; font-weight: 600; }"
-            f"QPushButton:hover {{ background-color: {COLORS['bg_hover']}; border-color: {COLORS['warning']}; }}"
-        )
         self.restore_btn.clicked.connect(self._confirm_restore)
         bottom.addWidget(self.restore_btn)
-        footer = QWidget()
-        footer.setObjectName("pageFooter")
-        footer.setLayout(bottom)
+        self.footer = footer
         layout.addWidget(footer)
+
+    def refresh_theme(self) -> None:
+        self.setStyleSheet(build_library_styles())
+        for index in range(self.grid.count()):
+            widget = self.grid.itemAt(index).widget()
+            refresh = getattr(widget, "refresh_theme", None)
+            if refresh is not None:
+                refresh()
 
     def _pick_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
@@ -126,18 +154,13 @@ class LibraryTab(QWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        if self._maps and self._grid_metrics() != (self._columns, self._card_width):
-            self._relayout(animate=False)
-
-    def _grid_metrics(self) -> tuple[int, int]:
-        usable = max(240, self.width() - 52)
-        columns = max(1, (usable + 18) // 278)
-        return columns, (usable - 18 * (columns - 1)) // columns
+        if self._maps and grid_metrics(self.width()) != (self._columns, self._card_width):
+            self._relayout()
 
     def set_maps(self, maps: list[dict], maps_dir: Path | None = None) -> None:
         self._maps = list(maps or [])
         self._maps_dir = Path(maps_dir) if maps_dir else self._maps_dir
-        self._relayout(animate=True)
+        self._relayout()
 
     def _clear_grid(self) -> None:
         while self.grid.count():
@@ -147,18 +170,20 @@ class LibraryTab(QWidget):
                 widget.hide()
                 widget.deleteLater()
 
-    def _relayout(self, animate: bool = False) -> None:
+    def _relayout(self) -> None:
         self._clear_grid()
 
         if not self._maps:
             self.scroll.hide()
             self.empty_widget.show()
+            self.footer.show()
             return
 
         self.scroll.show()
         self.empty_widget.hide()
+        self.footer.show()
 
-        columns, self._card_width = self._grid_metrics()
+        columns, self._card_width = grid_metrics(self.width())
         self._columns = columns
 
         for index, map_data in enumerate(self._maps):
@@ -172,13 +197,16 @@ class LibraryTab(QWidget):
                 preview_path=preview,
                 card_width=self._card_width,
                 buttons=[
-                    (tr("library.activate"), "primary", lambda i=item_id: self.activate_requested.emit(i)),
+                    (
+                        tr("library.activate"),
+                        "primary",
+                        lambda i=item_id: self.activate_requested.emit(i),
+                    ),
                     (tr("library.delete"), "ghost", lambda i=item_id: self._confirm_delete(i)),
                 ],
             )
             card.open_details.connect(lambda _uid, i=item_id: self.details_requested.emit(i))
             self.grid.addWidget(card, index // columns, index % columns, Qt.AlignTop)
-
 
     def _confirm_delete(self, item_id: str) -> None:
         answer = QMessageBox.question(

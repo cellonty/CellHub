@@ -155,11 +155,6 @@ class GamePathFinder:
         return (root / "Binaries" / "Win64" / "RocketLeague.exe").exists()
 
     @staticmethod
-    def find_original_map_file(game_path: Path | str) -> Path | None:
-        target = Path(game_path) / "TAGame" / "CookedPCConsole" / "Labs_Underpass_P.upk"
-        return target if target.exists() else None
-
-    @staticmethod
     def find_launcher(game_path: Path | str) -> Path | None:
         binaries = Path(game_path) / "Binaries" / "Win64"
         for name in ("RocketLeague.exe", "RocketLeague_EAC.exe", "Launcher.exe"):

@@ -3,6 +3,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -14,20 +15,67 @@ from PySide6.QtWidgets import (
 from config import COLORS
 from i18n import tr
 from modules.files.backup import slot_display_name
-from ui.styles import STYLES
+from ui.styles import build_styles
 
-DIALOG_STYLES = f"""
-QDialog {{ background-color: {COLORS['bg_main']}; }}
-QLabel {{ color: {COLORS['text_primary']}; background: transparent; }}
-QScrollArea {{ border: none; background: transparent; }}
-QPushButton {{ background-color: {COLORS['accent']}; color: #FFFFFF; border: none;
-               border-radius: 6px; padding: 8px 18px; font-size: 12px; font-weight: 600; }}
-QPushButton:hover {{ background-color: {COLORS['accent_hover']}; }}
-QPushButton#secondary {{ background-color: {COLORS['bg_card']}; color: {COLORS['text_primary']};
-                          border: 1px solid #3A3A42; }}
-QPushButton#secondary:hover {{ background-color: {COLORS['bg_hover']}; }}
-QScrollBar:vertical {{ background-color: {COLORS['bg_main']}; width: 10px; border-radius: 5px; }}
-QScrollBar::handle:vertical {{ background-color: {COLORS['bg_card']}; border-radius: 5px; }}
+
+def build_slot_styles() -> str:
+    c = COLORS
+    return f"""
+#slotCard {{
+    background-color: {c['bg_sidebar']};
+    border: 1px solid {c['border']};
+    border-radius: 12px;
+}}
+#slotCard[suggested="true"] {{
+    background-color: {c['accent_soft']};
+    border: 1px solid {c['accent']};
+}}
+#slotName {{
+    color: {c['text_primary']};
+    font-size: 14px;
+    font-weight: 650;
+}}
+#slotStatus {{
+    color: {c['text_secondary']};
+    font-size: 12px;
+}}
+#slotStatusWarn {{
+    color: {c['warning']};
+    font-size: 12px;
+    font-weight: 600;
+}}
+#slotBadge {{
+    background-color: {c['accent']};
+    color: {c['on_accent']};
+    border-radius: 7px;
+    padding: 3px 9px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.6px;
+}}
+QPushButton#useButton {{
+    background-color: {c['accent']};
+    color: {c['on_accent']};
+    border: none;
+    border-radius: 8px;
+    padding: 7px 16px;
+    font-size: 12px;
+    font-weight: 650;
+}}
+QPushButton#useButton:hover {{ background-color: {c['accent_hover']}; }}
+QPushButton#cancelButton {{
+    background-color: {c['bg_card']};
+    color: {c['text_primary']};
+    border: 1px solid {c['border_strong']};
+    border-radius: 9px;
+    padding: 8px 18px;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QPushButton#cancelButton:hover {{
+    background-color: {c['bg_hover']};
+    border-color: {c['accent']};
+}}
 """
 
 
@@ -40,33 +88,34 @@ class SlotDialog(QDialog):
         self._states = states
         self._suggested = suggested
         self.setWindowTitle(tr("slots.title"))
-        self.resize(640, 560)
+        self.resize(660, 580)
         self.setMinimumWidth(560)
-        self.setStyleSheet(DIALOG_STYLES + STYLES)
+        self.setStyleSheet(build_styles() + build_slot_styles())
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(20, 18, 20, 18)
-        root.setSpacing(12)
+        root.setContentsMargins(24, 20, 24, 18)
+        root.setSpacing(8)
 
         title = QLabel(tr("slots.map", name=map_name))
         title.setWordWrap(True)
         title.setStyleSheet(
-            f"color: {COLORS['text_primary']}; font-size: 15px; font-weight: 700;"
+            f"color: {COLORS['text_primary']}; font-size: 18px; font-weight: 800;"
         )
         root.addWidget(title)
 
         hint = QLabel(tr("slots.hint"))
         hint.setWordWrap(True)
-        hint.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 11px;")
+        hint.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 12px;")
         root.addWidget(hint)
+        root.addSpacing(8)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         container = QWidget()
         container.setStyleSheet("background: transparent;")
         list_layout = QVBoxLayout(container)
-        list_layout.setContentsMargins(0, 0, 0, 0)
-        list_layout.setSpacing(6)
+        list_layout.setContentsMargins(0, 0, 6, 0)
+        list_layout.setSpacing(8)
 
         ordered = sorted(
             slots,
@@ -82,8 +131,9 @@ class SlotDialog(QDialog):
         bottom = QHBoxLayout()
         bottom.addStretch()
         cancel_btn = QPushButton(tr("slots.cancel"))
-        cancel_btn.setObjectName("secondary")
-        cancel_btn.setMinimumHeight(34)
+        cancel_btn.setObjectName("cancelButton")
+        cancel_btn.setMinimumHeight(36)
+        cancel_btn.setCursor(Qt.PointingHandCursor)
         cancel_btn.clicked.connect(self.reject)
         bottom.addWidget(cancel_btn)
         root.addLayout(bottom)
@@ -99,46 +149,36 @@ class SlotDialog(QDialog):
             label = str(state)
             tone = "warn"
 
-        row = QWidget()
-        row.setObjectName("slotRow")
-        row.setStyleSheet(
-            f"#slotRow {{ background-color: {COLORS['bg_card']}; border-radius: 10px;"
-            f" border: 1px solid {COLORS['accent']}; }}"
-            if slot == self._suggested
-            else f"#slotRow {{ background-color: {COLORS['bg_sidebar']}; border-radius: 10px;"
-            f" border: 1px solid #262C37; }}"
-        )
+        row = QFrame()
+        row.setObjectName("slotCard")
+        row.setProperty("suggested", "true" if slot == self._suggested else "false")
         layout = QHBoxLayout(row)
-        layout.setContentsMargins(14, 10, 12, 10)
+        layout.setContentsMargins(16, 11, 12, 11)
         layout.setSpacing(12)
 
         text = QVBoxLayout()
         text.setSpacing(2)
         name = QLabel(slot_display_name(slot))
-        name.setStyleSheet(
-            f"color: {COLORS['text_primary']}; font-size: 13px; font-weight: 600;"
-        )
+        name.setObjectName("slotName")
         text.addWidget(name)
 
         if label:
-            color = COLORS["warning"] if tone == "warn" else COLORS["text_secondary"]
             status = QLabel(label)
-            status.setStyleSheet(f"color: {color}; font-size: 11px;")
+            status.setObjectName("slotStatusWarn" if tone == "warn" else "slotStatus")
         else:
             status = QLabel(tr("slots.free"))
-            status.setStyleSheet(f"color: {COLORS['text_secondary']}; font-size: 11px;")
+            status.setObjectName("slotStatus")
         text.addWidget(status)
         layout.addLayout(text, 1)
 
         if slot == self._suggested:
             badge = QLabel(tr("slots.recommended"))
-            badge.setStyleSheet(
-                f"color: {COLORS['accent_hover']}; font-size: 10px; font-weight: 700;"
-            )
+            badge.setObjectName("slotBadge")
             layout.addWidget(badge, 0, Qt.AlignVCenter)
 
         use_btn = QPushButton(tr("slots.use"))
-        use_btn.setMinimumHeight(30)
+        use_btn.setObjectName("useButton")
+        use_btn.setMinimumHeight(32)
         use_btn.setCursor(Qt.PointingHandCursor)
         use_btn.clicked.connect(lambda _checked=False, s=slot: self._choose(s))
         layout.addWidget(use_btn)

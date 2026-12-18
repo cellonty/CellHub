@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import re
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
@@ -19,8 +20,75 @@ from i18n import tr
 from ui.widgets.map_card import MapCard
 
 PAGE_SIZE = 24
-MAX_ANIMATED_CARDS = 16
-STAGGER_STEP = 18
+GRID_SPACING = 20
+MIN_CARD_WIDTH = 240
+
+
+def grid_metrics(width: int) -> tuple[int, int]:
+    usable = max(MIN_CARD_WIDTH, width - 52)
+    columns = max(1, (usable + GRID_SPACING) // 270)
+    card_width = max(MIN_CARD_WIDTH, (usable - GRID_SPACING * (columns - 1)) // columns)
+    return columns, card_width
+
+
+def build_workshop_styles() -> str:
+    c = COLORS
+    return f"""
+#workshopPage {{
+    background-color: {c['bg_main']};
+}}
+#workshopCount {{
+    color: {c['text_secondary']};
+    font-size: 12px;
+    font-weight: 600;
+}}
+#workshopEmptyGlyph {{
+    color: {c['text_muted']};
+    font-size: 44px;
+}}
+#workshopEmptyTitle {{
+    color: {c['text_primary']};
+    font-size: 18px;
+    font-weight: 700;
+}}
+#workshopEmptyHint {{
+    color: {c['text_secondary']};
+    font-size: 12px;
+}}
+#pagerRange {{
+    color: {c['text_secondary']};
+    font-size: 12px;
+    font-weight: 600;
+}}
+#pagerLabel {{
+    color: {c['text_primary']};
+    font-size: 12px;
+    font-weight: 600;
+}}
+QPushButton#pagerButton {{
+    background-color: {c['bg_card']};
+    color: {c['text_primary']};
+    border: 1px solid {c['border']};
+    border-radius: 8px;
+    padding: 0;
+    font-size: 18px;
+    font-weight: 700;
+}}
+QPushButton#pagerButton:hover {{
+    background-color: {c['bg_hover']};
+    border-color: {c['accent']};
+    color: {c['link']};
+}}
+QPushButton#pagerButton:disabled {{
+    background-color: transparent;
+    color: {c['text_muted']};
+    border-color: {c['border']};
+}}
+#pageFooter {{
+    background-color: {c['bg_sidebar']};
+    border-top: 1px solid {c['border']};
+}}
+"""
 
 
 class Pager(QWidget):
@@ -34,13 +102,11 @@ class Pager(QWidget):
 
     def _build(self) -> None:
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(22, 8, 22, 10)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
         self.range_label = QLabel("")
-        self.range_label.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-size: 11px; font-weight: 600;"
-        )
+        self.range_label.setObjectName("pagerRange")
         layout.addWidget(self.range_label)
         layout.addStretch()
 
@@ -49,11 +115,9 @@ class Pager(QWidget):
         layout.addWidget(self.prev_btn)
 
         self.page_label = QLabel("")
-        self.page_label.setMinimumWidth(150)
+        self.page_label.setObjectName("pagerLabel")
+        self.page_label.setMinimumWidth(140)
         self.page_label.setAlignment(Qt.AlignCenter)
-        self.page_label.setStyleSheet(
-            f"color: {COLORS['text_primary']}; font-size: 12px; font-weight: 600;"
-        )
         layout.addWidget(self.page_label)
 
         self.next_btn = self._button("›")
@@ -62,15 +126,9 @@ class Pager(QWidget):
 
     def _button(self, text: str) -> QPushButton:
         button = QPushButton(text)
+        button.setObjectName("pagerButton")
         button.setCursor(Qt.PointingHandCursor)
-        button.setFixedSize(34, 28)
-        button.setStyleSheet(
-            f"QPushButton {{ background-color: {COLORS['bg_card']}; color: {COLORS['text_primary']};"
-            " border: none; padding: 0; border-radius: 6px; font-size: 20px; font-weight: 700; }"
-            f"QPushButton:hover {{ background-color: {COLORS['bg_hover']}; color: {COLORS['accent_hover']}; }}"
-            f"QPushButton:disabled {{ color: {COLORS['text_secondary']};"
-            f" background-color: {COLORS['bg_main']}; }}"
-        )
+        button.setFixedSize(34, 30)
         return button
 
     def set_state(self, page: int, total_pages: int, start: int, end: int, total_items: int) -> None:
@@ -88,6 +146,7 @@ class WorkshopTab(QWidget):
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
+        self.setObjectName("workshopPage")
         self._maps: list[dict] = []
         self._cards: dict[str, MapCard] = {}
         self._preview_lookup = None
@@ -97,6 +156,7 @@ class WorkshopTab(QWidget):
         self._page = 0
         self._page_size = PAGE_SIZE
         self._build()
+        self.refresh_theme()
 
     def set_preview_lookup(self, lookup) -> None:
         self._preview_lookup = lookup
@@ -107,14 +167,10 @@ class WorkshopTab(QWidget):
         layout.setSpacing(0)
 
         header = QWidget()
-        header.setFixedHeight(32)
-        header.setStyleSheet(f"background-color: {COLORS['bg_main']};")
         header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(22, 6, 22, 0)
+        header_layout.setContentsMargins(24, 16, 24, 8)
         self.count_label = QLabel("")
-        self.count_label.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-size: 11px; font-weight: 600;"
-        )
+        self.count_label.setObjectName("workshopCount")
         header_layout.addWidget(self.count_label)
         header_layout.addStretch()
         layout.addWidget(header)
@@ -124,41 +180,59 @@ class WorkshopTab(QWidget):
         self.loading_bar.setTextVisible(False)
         self.loading_bar.setFixedHeight(2)
         self.loading_bar.hide()
-        self.loading_bar.setStyleSheet(
-            f"QProgressBar {{ background-color: {COLORS['bg_main']}; border: none; }}"
-            f"QProgressBar::chunk {{ background-color: {COLORS['accent']}; }}"
-        )
         layout.addWidget(self.loading_bar)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOn)
+        self.scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.scroll.setFrameShape(QScrollArea.NoFrame)
-        self.scroll.setStyleSheet(f"background-color: {COLORS['bg_main']}; border: none;")
 
         self.container = QWidget()
-        self.container.setStyleSheet(f"background-color: {COLORS['bg_main']};")
+        self.container.setStyleSheet("background: transparent;")
         self.grid = QGridLayout(self.container)
         self.grid.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-        self.grid.setContentsMargins(20, 12, 20, 12)
-        self.grid.setHorizontalSpacing(18)
-        self.grid.setVerticalSpacing(18)
+        self.grid.setContentsMargins(24, 12, 24, 20)
+        self.grid.setHorizontalSpacing(GRID_SPACING)
+        self.grid.setVerticalSpacing(GRID_SPACING)
         self.scroll.setWidget(self.container)
-        layout.addWidget(self.scroll)
+        layout.addWidget(self.scroll, 1)
 
-        self.empty_label = QLabel(tr("workshop.empty"))
-        self.empty_label.setAlignment(Qt.AlignCenter)
-        self.empty_label.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-size: 14px; padding: 40px;"
-        )
-        self.empty_label.hide()
-        layout.addWidget(self.empty_label)
+        self.empty_widget = QWidget()
+        empty_layout = QVBoxLayout(self.empty_widget)
+        empty_layout.setAlignment(Qt.AlignCenter)
+        empty_layout.setSpacing(8)
+        glyph = QLabel("◎")
+        glyph.setObjectName("workshopEmptyGlyph")
+        glyph.setAlignment(Qt.AlignCenter)
+        empty_layout.addWidget(glyph)
+        title = QLabel(tr("workshop.empty.title"))
+        title.setObjectName("workshopEmptyTitle")
+        title.setAlignment(Qt.AlignCenter)
+        empty_layout.addWidget(title)
+        hint = QLabel(tr("workshop.empty.hint"))
+        hint.setObjectName("workshopEmptyHint")
+        hint.setAlignment(Qt.AlignCenter)
+        hint.setWordWrap(True)
+        empty_layout.addWidget(hint)
+        self.empty_widget.hide()
+        layout.addWidget(self.empty_widget, 1)
 
+        footer = QWidget()
+        footer.setObjectName("pageFooter")
+        footer_layout = QHBoxLayout(footer)
+        footer_layout.setContentsMargins(24, 10, 24, 10)
         self.pager = Pager()
         self.pager.page_changed.connect(self.go_to_page)
-        self.pager.hide()
-        layout.addWidget(self.pager)
+        footer_layout.addWidget(self.pager)
+        footer.hide()
+        self.footer = footer
+        layout.addWidget(footer)
+
+    def refresh_theme(self) -> None:
+        self.setStyleSheet(build_workshop_styles())
+        for card in self._cards.values():
+            card.refresh_theme()
 
     def set_loading(self, loading: bool) -> None:
         self.loading_bar.setVisible(loading)
@@ -172,26 +246,21 @@ class WorkshopTab(QWidget):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        if self._maps and self._grid_metrics() != (self._columns, self._card_width):
-            self._render_page(animate=False)
-
-    def _grid_metrics(self) -> tuple[int, int]:
-        usable = max(240, self.width() - 52)
-        columns = max(1, (usable + 18) // 278)
-        return columns, (usable - 18 * (columns - 1)) // columns
+        if self._maps and grid_metrics(self.width()) != (self._columns, self._card_width):
+            self._render_page()
 
     def set_maps(self, maps: list[dict]) -> None:
         self._maps = list(maps or [])
         self._page = 0
         self.set_loading(False)
-        self._render_page(animate=True)
+        self._render_page()
 
     def go_to_page(self, page: int) -> None:
         total_pages = self.total_pages()
         if page < 0 or page >= total_pages or page == self._page:
             return
         self._page = page
-        self._render_page(animate=False)
+        self._render_page()
         self.scroll.verticalScrollBar().setValue(0)
 
     def total_pages(self) -> int:
@@ -218,8 +287,6 @@ class WorkshopTab(QWidget):
         self._apply_downloaded_marks()
 
     def _apply_downloaded_marks(self) -> None:
-        import re
-
         for map_data in self._maps:
             uid = str(map_data.get("uid") or "")
             card = self._cards.get(uid)
@@ -242,27 +309,27 @@ class WorkshopTab(QWidget):
                 widget.deleteLater()
         self._cards = {}
 
-    def _render_page(self, animate: bool = True) -> None:
+    def _render_page(self) -> None:
         self._clear()
 
         if not self._maps:
             self.scroll.hide()
-            self.pager.hide()
-            self.empty_label.show()
+            self.footer.hide()
+            self.empty_widget.show()
             self.count_label.setText("")
             return
 
         self.scroll.show()
-        self.empty_label.hide()
+        self.empty_widget.hide()
         self._update_count()
-        self.pager.show()
+        self.footer.show()
 
         total_pages = self.total_pages()
         self._page = max(0, min(self._page, total_pages - 1))
         start = self._page * self._page_size
         page_items = self._maps[start : start + self._page_size]
 
-        self._columns, self._card_width = self._grid_metrics()
+        self._columns, self._card_width = grid_metrics(self.width())
         for index, map_data in enumerate(page_items):
             uid = str(map_data.get("uid") or "")
             name = str(map_data.get("name") or "")
@@ -284,7 +351,6 @@ class WorkshopTab(QWidget):
             card.open_details.connect(self.details_requested.emit)
             self._cards[uid] = card
             self.grid.addWidget(card, index // self._columns, index % self._columns, Qt.AlignTop)
-
 
         self._apply_downloaded_marks()
 

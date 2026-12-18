@@ -153,17 +153,25 @@ On launch a loading screen shows the logo, a progress bar with the percentage an
 maps loaded. The catalog appears as soon as the sources are done; **Skip** jumps to the catalog
 immediately while loading continues in the background.
 
-## Visual polish
+## Interface and themes
 
-- Cards fade in with a staggered cascade when a catalog or library loads.
-- Hovering a card animates an accent border and a soft glow.
-- Download progress animates smoothly inside the card.
-- Switching tabs fades the new view in; the top bar hides on Settings.
-- The map page slides up on open, and switching gallery images cross-fades the cover.
-- The status badge and the Play button pulse when their state changes.
-- A thin indeterminate bar and a "Loading maps…" label show while the catalog loads.
+- Dark theme by default, plus a light theme. Switch in Settings → Appearance; the change is
+  applied instantly, saved automatically and kept between launches.
+- Layout: sidebar with brand header and icon navigation, page header with title and subtitle,
+  adaptive card grid with hover glow, restyled map page, slot picker, downloads panel, help and
+  settings cards, and a redesigned startup screen.
+- The status badge and Play button pulse on state changes; a thin indeterminate bar shows while
+  the catalog loads.
 
-## Language
+## 1.2.4 changes
+
+- **New theme system**: dark (default) and light palettes; theme switch in Settings → Appearance
+  with instant switching.
+- **Redesigned interface**: sidebar, page headers, cards, dialogs, downloads panel, help,
+  settings and loading screen, tuned for contrast in both themes.
+- **Cleanup**: removed unused dialogs, animations, constants, helpers and translation strings.
+
+## 1.2.3 changes
 
 Settings → Language. English is the default. Changing the language restarts CellHub so the whole
 interface is rebuilt in the selected language.

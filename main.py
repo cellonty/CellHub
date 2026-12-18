@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 import aiohttp
-from PySide6.QtCore import QObject, QThread, QTimer, Signal
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from config import APP_DATA, BACKUP_DIR, MAPS_DIR
@@ -28,6 +28,7 @@ from modules.files.game_paths import GamePathFinder
 from modules.files.preview_cache import PreviewCache
 from modules.process.monitor import ProcessMonitor
 from ui.main_window import MainWindow
+from ui.theme import DEFAULT_THEME, apply_theme as apply_theme_palette
 from ui.widgets.map_details_dialog import MapDetailsDialog
 from ui.widgets.slot_dialog import SlotDialog
 
@@ -68,14 +69,12 @@ SETTINGS_FILE = APP_DATA / "settings.json"
 GAME_START_TIMEOUT = 150
 CATALOG_CACHE_TTL = 6 * 3600
 MAX_CONCURRENT_DOWNLOADS = 2
-SORT_KEYS = ("popular", "new", "rating", "downloads")
 SORT_VALUES = ("trending", "new", "rating", "downloads")
 
 
 class AsyncWorker(QObject):
     progress_signal = Signal(str, str, float)
     transfer_signal = Signal(str, object)
-    downloads_changed = Signal(list)
     catalog_progress = Signal(float, int, int)
     previews_ready = Signal()
     library_ready = Signal()
@@ -107,9 +106,13 @@ class AsyncWorker(QObject):
         if self.loop and self.loop.is_running():
 
             def shutdown() -> None:
-                for task in asyncio.all_tasks(self.loop):
+                tasks = [task for task in asyncio.all_tasks(self.loop) if not task.done()]
+                for task in tasks:
                     task.cancel()
-                self.loop.stop()
+                if tasks:
+                    self.loop.call_later(0.4, self.loop.stop)
+                else:
+                    self.loop.stop()
 
             self.loop.call_soon_threadsafe(shutdown)
 
@@ -476,7 +479,7 @@ class AppController(QObject):
     def _on_timer_search(self) -> None:
         self._run_search(self._pending_query, self._sort_by)
 
-    def _on_sort_changed(self, sort_text: str) -> None:
+    def _on_sort_changed(self, _sort_text: str) -> None:
         index = self.window.topbar.sort_combo.currentIndex()
         sort_by = SORT_VALUES[index] if 0 <= index < len(SORT_VALUES) else "trending"
         self._run_search(self._query, sort_by)
@@ -1133,7 +1136,7 @@ class AppController(QObject):
         self._refresh_downloads_bar()
         self._refresh_library()
 
-    def _on_error(self, error_type: str, message: str) -> None:
+    def _on_error(self, _error_type: str, message: str) -> None:
         QMessageBox.critical(self.window, tr("error.title"), message)
 
 
@@ -1160,6 +1163,7 @@ def main() -> None:
 
     settings = load_settings()
     set_language(str(settings.get("language") or DEFAULT_LANGUAGE))
+    apply_theme_palette(str(settings.get("theme") or DEFAULT_THEME))
 
     app = QApplication(sys.argv)
 
@@ -1195,7 +1199,7 @@ def main() -> None:
 
     window.show()
     app.aboutToQuit.connect(controller.restore_on_shutdown)
-    app.aboutToQuit.connect(worker.stop)
+    app.aboutToQuit.connect(worker.stop, Qt.ConnectionType.DirectConnection)
     exit_code = app.exec()
     thread.quit()
     if not thread.wait(3000):

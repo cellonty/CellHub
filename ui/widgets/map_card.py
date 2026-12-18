@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -19,17 +20,23 @@ from config import CARD_WIDTH, COLORS
 from i18n import tr
 from ui.animations import animate_progress, mix_color
 
-RADIUS = 10
+RADIUS = 16
 PREVIEW_ASPECT = 16 / 9
 
 SOURCE_BADGES = {
-    "workshop": ("WORKSHOP", "#1B6FB8"),
-    "bakkesplugins": ("BAKKES", "#8A4FD1"),
-    "lethamyr": ("LETH", "#D97A1B"),
+    "workshop": ("WORKSHOP", "badge_workshop"),
+    "bakkesplugins": ("BAKKES", "badge_bakkes"),
+    "lethamyr": ("LETH", "badge_leth"),
 }
 
 
-def rounded_pixmap(pixmap: QPixmap, width: int, height: int, radius: int = RADIUS) -> QPixmap:
+def rounded_pixmap(
+    pixmap: QPixmap,
+    width: int,
+    height: int,
+    radius: int = 10,
+    bottom_radius: int | None = None,
+) -> QPixmap:
     if pixmap.isNull():
         return pixmap
     scaled = pixmap.scaled(width, height, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
@@ -42,8 +49,20 @@ def rounded_pixmap(pixmap: QPixmap, width: int, height: int, radius: int = RADIU
     painter = QPainter(result)
     painter.setRenderHint(QPainter.Antialiasing, True)
     painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
+    bottom = radius if bottom_radius is None else bottom_radius
     path = QPainterPath()
-    path.addRoundedRect(QRectF(0, 0, width, height), radius, radius)
+    path.moveTo(radius, 0)
+    path.lineTo(width - radius, 0)
+    path.quadTo(width, 0, width, radius)
+    path.lineTo(width, height - bottom)
+    if bottom:
+        path.quadTo(width, height, width - bottom, height)
+    path.lineTo(bottom, height)
+    if bottom:
+        path.quadTo(0, height, 0, height - bottom)
+    path.lineTo(0, radius)
+    path.quadTo(0, 0, radius, 0)
+    path.closeSubpath()
     painter.setClipPath(path)
     painter.drawPixmap(0, 0, cropped)
     painter.end()
@@ -58,26 +77,65 @@ def format_count(value: int) -> str:
     return str(value)
 
 
+def build_card_styles() -> str:
+    c = COLORS
+    return f"""
+#cardTitle {{
+    color: {c['text_primary']};
+    font-size: 14px;
+    font-weight: 650;
+}}
+#cardAuthor {{
+    color: {c['text_secondary']};
+    font-size: 12px;
+}}
+#cardStat {{
+    color: {c['text_secondary']};
+    font-size: 12px;
+}}
+#cardSlot {{
+    color: {c['warning']};
+    font-size: 12px;
+    font-weight: 600;
+}}
+#downloadedBadge {{
+    background-color: {c['success_soft']};
+    color: {c['success']};
+    border-radius: 7px;
+    padding: 3px 8px;
+    font-size: 10px;
+    font-weight: 700;
+}}
+"""
+
+
+def button_style(kind: str) -> str:
+    c = COLORS
+    if kind == "primary":
+        return (
+            f"QPushButton {{ background-color: {c['accent']}; color: {c['on_accent']}; border: none;"
+            " border-radius: 9px; font-size: 12px; font-weight: 650; padding: 7px 10px; }"
+            f"QPushButton:hover {{ background-color: {c['accent_hover']}; }}"
+            f"QPushButton:pressed {{ background-color: {c['accent_pressed']}; }}"
+            f"QPushButton:disabled {{ background-color: {c['bg_hover']};"
+            f" color: {c['text_muted']}; }}"
+        )
+    return (
+        f"QPushButton {{ background-color: transparent; color: {c['text_secondary']};"
+        f" border: 1px solid {c['border']}; border-radius: 9px; font-size: 12px;"
+        " font-weight: 600; padding: 7px 10px; }"
+        f"QPushButton:hover {{ background-color: {c['error_soft']};"
+        f" border-color: {c['error']}; color: {c['error']}; }}"
+    )
+
+
 def make_button(text: str, kind: str) -> QPushButton:
     button = QPushButton(text)
     button.setCursor(Qt.PointingHandCursor)
-    button.setMinimumHeight(30)
-    if kind == "primary":
-        style = (
-            f"QPushButton {{ background-color: {COLORS['accent']}; color: #FFFFFF; border: none;"
-            " border-radius: 5px; font-size: 12px; font-weight: 600; padding: 6px 10px; }"
-            f"QPushButton:hover {{ background-color: {COLORS['accent_hover']}; }}"
-            f"QPushButton:pressed {{ background-color: #0063C1; }}"
-            f"QPushButton:disabled {{ background-color: {COLORS['bg_hover']};"
-            f" color: {COLORS['text_secondary']}; }}"
-        )
-    else:
-        style = (
-            f"QPushButton {{ background-color: {COLORS['bg_hover']}; color: {COLORS['text_primary']};"
-            " border: none; border-radius: 5px; font-size: 12px; font-weight: 500; padding: 6px 10px; }"
-            f"QPushButton:hover {{ background-color: rgba(255, 82, 82, 0.22); color: {COLORS['error']}; }}"
-        )
-    button.setStyleSheet(style)
+    button.setMinimumHeight(34)
+    button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+    button.setProperty("buttonKind", kind)
+    button.setStyleSheet(button_style(kind))
     return button
 
 
@@ -104,18 +162,35 @@ class MapCard(QFrame):
         self._hover_animation.setDuration(170)
         self._hover_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
 
-
-
         self.setObjectName("mapCard")
         self.setFixedWidth(self._card_width)
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setStyleSheet(
-            f"#mapCard {{ background-color: {COLORS['bg_card']}; border: none;"
-            f" border-radius: {RADIUS}px; }}"
-        )
         self.setMouseTracking(True)
+        self._button_widgets: list[tuple[QPushButton, str]] = []
+        self._badge_key = "badge_workshop"
         self._build()
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        self.setStyleSheet(build_card_styles())
+        self.preview.setStyleSheet(
+            f"background-color: {COLORS['card_image_bg']}; border-top-left-radius: {RADIUS}px;"
+            f" border-top-right-radius: {RADIUS}px;"
+        )
+        self.source_badge.setStyleSheet(
+            f"background-color: {COLORS[self._badge_key]}; color: {COLORS['badge_text']};"
+            " border-radius: 7px; padding: 3px 9px; font-size: 9px; font-weight: 800;"
+            " letter-spacing: 0.7px;"
+        )
+        for button, kind in self._button_widgets:
+            button.setStyleSheet(button_style(kind))
+        self.progress_bar.setStyleSheet(
+            f"QProgressBar {{ background-color: {COLORS['bg_hover']}; border: none; border-radius: 2px; }}"
+            f"QProgressBar::chunk {{ background-color: {COLORS['accent']}; border-radius: 2px; }}"
+        )
+        self._render_preview()
+        self.update()
 
     def get_hover(self) -> float:
         return self._hover
@@ -141,25 +216,27 @@ class MapCard(QFrame):
         self._hover_animation.start()
 
     def paintEvent(self, event) -> None:
-        super().paintEvent(event)
+        c = COLORS
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         rect = QRectF(0.5, 0.5, self.width() - 1.0, self.height() - 1.0)
         path = QPainterPath()
         path.addRoundedRect(rect, RADIUS, RADIUS)
+        painter.fillPath(path, QColor(c["bg_card"]))
 
         if self._hover > 0.01:
-            glow = mix_color(COLORS["accent"], COLORS["accent_hover"], self._hover)
-            for width, alpha in ((5.0, 26), (3.0, 60), (1.8, 110)):
+            glow = mix_color(c["accent"], c["accent_hover"], self._hover)
+            for width, alpha in ((6.0, 22), (3.5, 48), (2.0, 90)):
                 ring = QColor(glow)
                 ring.setAlpha(int(alpha * self._hover))
                 painter.setPen(QPen(ring, width))
                 painter.drawPath(path)
 
-        border = mix_color(COLORS["bg_hover"], COLORS["accent_hover"], self._hover)
-        painter.setPen(QPen(border, 1.0 + 0.6 * self._hover))
+        border = mix_color(c["border"], c["accent_hover"], self._hover)
+        painter.setPen(QPen(border, 1.0 + 0.8 * self._hover))
         painter.drawPath(path)
         painter.end()
+        super().paintEvent(event)
 
     def _build(self) -> None:
         height = self._preview_height
@@ -170,87 +247,59 @@ class MapCard(QFrame):
         self.preview = QLabel()
         self.preview.setFixedSize(self._card_width, height)
         self.preview.setAlignment(Qt.AlignCenter)
-        self.preview.setStyleSheet(
-            f"background-color: #0C0C0E; border-top-left-radius: {RADIUS}px;"
-            f" border-top-right-radius: {RADIUS}px;"
-        )
         self._render_preview()
 
         source = str(self.map_data.get("source") or "workshop")
-        badge_text, badge_color = SOURCE_BADGES.get(source, SOURCE_BADGES["workshop"])
+        badge_text, badge_key = SOURCE_BADGES.get(source, SOURCE_BADGES["workshop"])
+        self._badge_key = badge_key
         for extra in (self.map_data.get("also_sources") or [])[:1]:
-            extra_label = SOURCE_BADGES.get(str(extra), ("", ""))[0]
+            extra_label, _extra_key = SOURCE_BADGES.get(str(extra), ("", ""))
             if extra_label:
                 badge_text = f"{badge_text}·{extra_label}"
         self.source_badge = QLabel(badge_text, self.preview)
-        self.source_badge.setStyleSheet(
-            f"background-color: {badge_color}; color: #FFFFFF; border-radius: 7px;"
-            "padding: 2px 8px; font-size: 9px; font-weight: 700; letter-spacing: 0.6px;"
-        )
         self.source_badge.adjustSize()
-        self.source_badge.move(8, 8)
+        self.source_badge.move(10, 10)
         layout.addWidget(self.preview)
 
         info = QWidget()
         info.setAttribute(Qt.WA_StyledBackground, True)
         info.setStyleSheet("background: transparent;")
         info_layout = QVBoxLayout(info)
-        info_layout.setContentsMargins(12, 10, 12, 12)
+        info_layout.setContentsMargins(14, 12, 14, 14)
         info_layout.setSpacing(6)
 
         name = QLabel(str(self.map_data.get("name") or ""))
+        name.setObjectName("cardTitle")
         name.setWordWrap(True)
-        name.setStyleSheet(
-            f"color: {COLORS['text_primary']}; font-size: 13px; font-weight: 600; background: transparent;"
-        )
-        name.setFixedHeight(36)
+        name.setFixedHeight(40)
         name.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         info_layout.addWidget(name)
 
-        self.downloaded_badge = QLabel(tr("card.downloaded"))
-        self.downloaded_badge.setStyleSheet(
-            f"color: {COLORS['success']}; font-size: 10px; font-weight: 700; background: transparent;"
-        )
-        self.downloaded_badge.hide()
-        self.downloaded_badge.setParent(self.preview)
-        self.downloaded_badge.setStyleSheet("background: #12392D; color: #A0F2CC; border-radius: 7px; padding: 3px 8px; font-size: 10px; font-weight: 700;")
-        self.downloaded_badge.adjustSize()
-        self.downloaded_badge.move(8, height - self.downloaded_badge.height() - 8)
-
         author = QLabel(tr("card.author", author=self.map_data.get("author") or "Unknown"))
-        author.setStyleSheet(
-            f"color: {COLORS['text_secondary']}; font-size: 11px; background: transparent;"
-        )
+        author.setObjectName("cardAuthor")
         info_layout.addWidget(author)
 
         rating = float(self.map_data.get("rating") or 0)
         downloads_count = int(self.map_data.get("subscriptions") or 0)
         active_slot = str(self.map_data.get("active_slot") or "")
-        if rating > 0 or downloads_count > 0 or active_slot:
-            stats = QHBoxLayout()
-            stats.setSpacing(14)
-            if rating > 0:
-                rating_label = QLabel(f"★ {rating:.1f}")
-                rating_label.setStyleSheet(
-                    f"color: {COLORS['text_secondary']}; font-size: 11px; background: transparent;"
-                )
-                stats.addWidget(rating_label)
-            if downloads_count > 0:
-                downloads_label = QLabel(f"↓ {format_count(downloads_count)}")
-                downloads_label.setStyleSheet(
-                    f"color: {COLORS['text_secondary']}; font-size: 11px; background: transparent;"
-                )
-                stats.addWidget(downloads_label)
-            if active_slot:
-                from modules.files.backup import slot_display_name
+        stats = QHBoxLayout()
+        stats.setSpacing(14)
+        if rating > 0:
+            rating_label = QLabel(f"★ {rating:.1f}")
+            rating_label.setObjectName("cardStat")
+            stats.addWidget(rating_label)
+        if downloads_count > 0:
+            downloads_label = QLabel(f"↓ {format_count(downloads_count)}")
+            downloads_label.setObjectName("cardStat")
+            stats.addWidget(downloads_label)
+        stats.addStretch()
+        if active_slot:
+            from modules.files.backup import slot_display_name
 
-                badge = QLabel(f"● {slot_display_name(active_slot)}")
-                badge.setStyleSheet(f"color: {COLORS['warning']}; font-size: 12px; background: transparent;")
-                stats.addWidget(badge)
-            stats.addStretch()
-            info_layout.addLayout(stats)
-        else:
-            info_layout.addSpacing(15)
+            badge = QLabel(f"● {slot_display_name(active_slot)}")
+            badge.setObjectName("cardSlot")
+            stats.addWidget(badge)
+        info_layout.addLayout(stats)
 
         if self._buttons:
             row = QHBoxLayout()
@@ -260,7 +309,8 @@ class MapCard(QFrame):
                 button.clicked.connect(lambda _checked=False, cb=callback: cb())
                 if kind == "primary":
                     self._primary_button = button
-                row.addWidget(button)
+                self._button_widgets.append((button, kind))
+                row.addWidget(button, 1)
             info_layout.addLayout(row)
 
         self.progress_bar = QProgressBar()
@@ -268,18 +318,19 @@ class MapCard(QFrame):
         self.progress_bar.setValue(0)
         self.progress_bar.setTextVisible(False)
         self.progress_bar.setFixedHeight(4)
-        self.progress_bar.setValue(0)
         policy = self.progress_bar.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
         self.progress_bar.setSizePolicy(policy)
         self.progress_bar.hide()
-        self.progress_bar.setStyleSheet(
-            f"QProgressBar {{ background-color: {COLORS['bg_hover']}; border: none; border-radius: 2px; }}"
-            f"QProgressBar::chunk {{ background-color: {COLORS['accent']}; border-radius: 2px; }}"
-        )
         info_layout.addWidget(self.progress_bar)
 
         layout.addWidget(info)
+
+        self.downloaded_badge = QLabel(tr("card.downloaded"), self.preview)
+        self.downloaded_badge.setObjectName("downloadedBadge")
+        self.downloaded_badge.hide()
+        self.downloaded_badge.adjustSize()
+        self.downloaded_badge.move(10, height - self.downloaded_badge.height() - 10)
 
     def set_preview(self, preview_path: Path | None) -> None:
         self._preview_path = preview_path
@@ -316,32 +367,36 @@ class MapCard(QFrame):
 
     def mark_as_downloaded(self, downloaded: bool) -> None:
         self.downloaded_badge.setVisible(downloaded)
-        if downloaded and self._primary_button is not None:
-            self._primary_button.setEnabled(False)
-            self._primary_button.setText(tr("card.in_library"))
-        elif not downloaded and self._primary_button is not None:
-            self._primary_button.setEnabled(True)
-            self._primary_button.setText(tr("card.download"))
+        if self._primary_button is None:
+            return
+        self._primary_button.setEnabled(not downloaded)
+        self._primary_button.setText(tr("card.in_library") if downloaded else tr("card.download"))
 
     def _render_preview(self) -> None:
-        height = self._preview_height
         if self._preview_path and Path(self._preview_path).exists():
             pixmap = QPixmap(str(self._preview_path))
             if not pixmap.isNull():
-                self.preview.setPixmap(rounded_pixmap(pixmap, self._card_width, self._preview_height))
+                self.preview.setPixmap(
+                    rounded_pixmap(pixmap, self._card_width, self._preview_height, RADIUS, bottom_radius=0)
+                )
                 return
 
-        placeholder = QPixmap(self._card_width, height)
-        placeholder.fill(QColor("#141418"))
+        placeholder = QPixmap(self._card_width, self._preview_height)
+        placeholder.fill(QColor(COLORS["card_image_bg"]))
         painter = QPainter(placeholder)
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setBrush(QColor(COLORS["bg_hover"]))
         painter.setPen(Qt.NoPen)
-        radius = 30
-        painter.drawEllipse(self._card_width // 2 - radius, height // 2 - radius, radius * 2, radius * 2)
-        painter.setPen(QColor(COLORS["text_primary"]))
+        radius = 32
+        painter.drawEllipse(
+            self._card_width // 2 - radius,
+            self._preview_height // 2 - radius,
+            radius * 2,
+            radius * 2,
+        )
+        painter.setPen(QColor(COLORS["text_secondary"]))
         font = QFont()
-        font.setPixelSize(30)
+        font.setPixelSize(32)
         font.setBold(True)
         painter.setFont(font)
         letter = (str(self.map_data.get("name") or "?").strip() or "?")[:1].upper()

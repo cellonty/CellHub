@@ -7,7 +7,7 @@ import os
 import shutil
 from pathlib import Path
 
-APP_VERSION = "1.2.3"
+APP_VERSION = "1.2.4"
 SCHEMA_VERSION = 3
 
 logger = logging.getLogger(__name__)
@@ -16,6 +16,7 @@ DEFAULT_SETTINGS = {
     "schema_version": SCHEMA_VERSION,
     "app_version": APP_VERSION,
     "language": "en",
+    "theme": "dark",
     "game_path": "",
     "page_size": 24,
     "auto_restore": False,
@@ -32,10 +33,6 @@ def _process_identity(pid: int) -> tuple[int, str] | None:
         return int(process.create_time()), (process.name() or "").lower()
     except Exception:
         return None
-
-
-def process_alive(pid: int) -> bool:
-    return _process_identity(pid) is not None
 
 
 def _lock_owner_is_running(content: list[str]) -> bool:
@@ -190,27 +187,3 @@ def migrate(app_data: Path, settings_path: Path) -> list[str]:
             actions.append(f"recorded app version {APP_VERSION}")
 
     return actions
-
-
-def data_summary(app_data: Path) -> dict:
-    root = Path(app_data)
-    maps_dir = root / "maps"
-    backups_dir = root / "backups"
-    maps = 0
-    for directory in maps_dir.iterdir() if maps_dir.exists() else []:
-        if directory.is_dir() and (directory / "info.json").exists():
-            maps += 1
-    backups = len(list(backups_dir.glob("*.bak"))) if backups_dir.exists() else 0
-    size = 0
-    for path in root.rglob("*"):
-        if path.is_file():
-            try:
-                size += path.stat().st_size
-            except OSError:
-                pass
-    return {
-        "root": str(root),
-        "maps": maps,
-        "backups": backups,
-        "size_bytes": size,
-    }
