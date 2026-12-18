@@ -1431,6 +1431,7 @@ class AppController(QObject):
             error_subtitle=tr("update.failed.subtitle"),
             log_path=updater.updates_directory() / f"install-{version}.log",
             parent_pid=os.getpid(),
+            language_code="russian" if str(get_language()).lower().startswith("ru") else "english",
         )
         if not started:
             if dialog is not None:

@@ -260,6 +260,7 @@ param(
     [string]$InstallerPath,
     [string]$InstallDir,
     [string]$ExePath,
+    [string]$LangCode,
     [int]$ParentPid,
     [string]$TitleText,
     [string]$SubText,
@@ -349,6 +350,7 @@ try {
     Start-Sleep -Milliseconds 450
     Log "launching installer: $InstallerPath"
     $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', ('/DIR="' + $InstallDir + '"'), ('/LOG="' + $LogPath + '"'))
+    if ($LangCode -ne '') { $arguments += ('/LANG=' + $LangCode) }
     $process = Start-Process -FilePath $InstallerPath -ArgumentList $arguments -PassThru -WindowStyle Hidden
     while (-not $process.HasExited) { Pump 35 }
     $code = $process.ExitCode
@@ -393,6 +395,7 @@ def launch_installer(
     error_subtitle: str,
     log_path: Path | None = None,
     parent_pid: int | None = None,
+    language_code: str = "",
 ) -> bool:
     installer_path = Path(installer_path)
     install_dir = Path(install_dir)
@@ -423,6 +426,8 @@ def launch_installer(
         str(install_dir),
         "-ExePath",
         str(exe_path),
+        "-LangCode",
+        str(language_code or ""),
         "-ParentPid",
         str(parent_pid if parent_pid is not None else os.getpid()),
         "-TitleText",
