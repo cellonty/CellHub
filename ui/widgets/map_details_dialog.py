@@ -122,6 +122,19 @@ QPushButton#detailsFavorite:checked {{
     background-color: {c['bg_sidebar']};
     border-top: 1px solid {c['border']};
 }}
+QPushButton#detailsClose {{
+    background-color: rgba(10, 12, 18, 0.65);
+    color: #FFFFFF;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 16px;
+    padding: 0;
+    font-size: 15px;
+    font-weight: 700;
+}}
+QPushButton#detailsClose:hover {{
+    background-color: {c['error']};
+    border-color: {c['error']};
+}}
 """
 
 
@@ -157,6 +170,13 @@ class MapDetailsDialog(QDialog):
         self.big_preview.setFixedSize(self._width, self._cover_height)
         self.big_preview.setAlignment(Qt.AlignCenter)
         self._show_cover(preview_path)
+
+        self.close_btn = QPushButton("\u2715", self.big_preview)
+        self.close_btn.setObjectName("detailsClose")
+        self.close_btn.setFixedSize(32, 32)
+        self.close_btn.setCursor(Qt.PointingHandCursor)
+        self.close_btn.move(self._width - 44, 12)
+        self.close_btn.clicked.connect(self.close)
         root.addWidget(self.big_preview)
 
         self.thumbs_widget = QWidget()

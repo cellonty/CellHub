@@ -22,6 +22,8 @@ DOWNLOAD_HOSTS = ("modifyapp.com", "cdn.modifyapp.com")
 
 _INFO_CACHE: dict[str, tuple[float, dict]] = {}
 _CACHE_TTL = 3600.0
+MAX_UNCOMPRESSED = 2 * 1024 * 1024 * 1024
+MAX_SINGLE_FILE = 1024 * 1024 * 1024
 
 
 class BakkesPluginsSource:
@@ -445,4 +447,14 @@ class BakkesPluginsSource:
     @staticmethod
     def _extract(payload: BytesIO, output_dir: Path) -> None:
         with zipfile.ZipFile(payload) as archive:
+            total = 0
+            for member in archive.infolist():
+                name = member.filename
+                if name.startswith(("/", "\\")) or ".." in Path(name).parts:
+                    raise zipfile.BadZipFile(f"unsafe path in archive: {name}")
+                if member.file_size > MAX_SINGLE_FILE:
+                    raise zipfile.BadZipFile(f"file too large in archive: {name}")
+                total += member.file_size
+            if total > MAX_UNCOMPRESSED:
+                raise zipfile.BadZipFile("archive is too large after extraction")
             archive.extractall(output_dir)

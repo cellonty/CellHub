@@ -14,6 +14,7 @@ from ui.icons import icon, icon_size
 NAV_ITEMS = (
     ("workshop_btn", "nav.workshop", "nav_workshop", "nav_workshop_active"),
     ("library_btn", "nav.library", "nav_library", "nav_library_active"),
+    ("downloads_btn", "nav.downloads", "download_gray", "download_white"),
     ("history_btn", "nav.history", "nav_history", "nav_history_active"),
     ("help_btn", "nav.help", "nav_help", "nav_help_active"),
     ("settings_btn", "nav.settings", "nav_settings", "nav_settings_active"),

@@ -50,12 +50,88 @@ def suggest_slot(map_name: str, available: list[str]) -> str:
     return available[0] if available else DEFAULT_SLOT
 
 
+BACKUP_MANIFEST = "backups.json"
+
+
 class SlotManager:
     def __init__(self, game_root: Path | None, backup_dir: Path):
         self.game_root = Path(game_root) if game_root else None
         self.backup_dir = Path(backup_dir)
         self.backup_dir.mkdir(parents=True, exist_ok=True)
         self._hash_cache: dict[tuple[str, int, float], str] = {}
+        self._manifest: dict[str, dict] = self._load_manifest()
+
+    @property
+    def manifest_path(self) -> Path:
+        return self.backup_dir / BACKUP_MANIFEST
+
+    def _load_manifest(self) -> dict[str, dict]:
+        from modules.storage import read_json
+
+        data = read_json(self.manifest_path, {})
+        if not isinstance(data, dict):
+            return {}
+        return {str(key): value for key, value in data.items() if isinstance(value, dict)}
+
+    def _save_manifest(self) -> None:
+        from modules.storage import write_json
+
+        write_json(self.manifest_path, self._manifest)
+
+    def backup_record(self, slot: str) -> dict:
+        return dict(self._manifest.get(str(slot)) or {})
+
+    def backup_state(self, slot: str) -> str:
+        backup = self.backup_path(slot)
+        if not backup.exists():
+            return "missing" if str(slot) in self._manifest else "none"
+        record = self.backup_record(slot)
+        expected = str(record.get("sha1") or "")
+        if not expected:
+            return "unverified"
+        try:
+            actual = self.cached_hash(backup)
+        except OSError:
+            return "corrupt"
+        return "ok" if actual == expected else "corrupt"
+
+    def backup_is_stale(self, slot: str) -> bool:
+        backup = self.backup_path(slot)
+        current = self.slot_path(slot)
+        if not backup.exists() or current is None or not current.exists():
+            return False
+        try:
+            return self.cached_hash(backup) != self.cached_hash(current)
+        except OSError:
+            return False
+
+    def refresh_backup(self, slot: str) -> bool:
+        source = self.slot_path(slot)
+        if source is None or not source.exists():
+            return False
+        try:
+            shutil.copy2(source, self.backup_path(slot))
+        except OSError as exc:
+            logger.error("Could not refresh backup %s: %s", slot, exc)
+            return False
+        self._hash_cache.clear()
+        self._record_backup(slot, "refreshed")
+        return True
+
+    def _record_backup(self, slot: str, reason: str = "created") -> None:
+        backup = self.backup_path(slot)
+        try:
+            stat = backup.stat()
+            digest = self.file_hash(backup)
+        except OSError:
+            return
+        self._manifest[str(slot)] = {
+            "sha1": digest,
+            "size": stat.st_size,
+            "reason": reason,
+            "created_at": datetime.now().isoformat(),
+        }
+        self._save_manifest()
 
     @staticmethod
     def file_hash(path: Path) -> str:
@@ -126,6 +202,8 @@ class SlotManager:
 
     def create_backup(self, slot: str) -> bool:
         if self.has_backup(slot):
+            if not self.backup_record(slot):
+                self._record_backup(slot, "existing")
             return True
         source = self.slot_path(slot)
         if source is None or not source.exists():
@@ -133,10 +211,11 @@ class SlotManager:
             return False
         try:
             shutil.copy2(source, self.backup_path(slot))
-            return True
         except OSError as exc:
             logger.error("Could not back up %s: %s", slot, exc)
             return False
+        self._record_backup(slot, "created")
+        return True
 
     def is_customized(self, slot: str) -> bool:
         backup = self.backup_path(slot)
@@ -149,6 +228,9 @@ class SlotManager:
             return current.read_bytes() != backup.read_bytes()
         except OSError:
             return False
+
+    def verified_slots(self) -> list[str]:
+        return [slot for slot in self.available_slots() if self.backup_state(slot) in ("ok", "unverified")]
 
     def customized_slots(self) -> list[str]:
         return [slot for slot in self.available_slots() if self.is_customized(slot)]
@@ -173,6 +255,9 @@ class SlotManager:
         target = self.slot_path(slot)
         if not backup.exists() or target is None:
             return False
+        state = self.backup_state(slot)
+        if state == "corrupt":
+            logger.warning("Backup of %s is corrupt, refusing to restore it", slot)
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(backup, target)
@@ -222,7 +307,7 @@ class MapFileManager:
                 continue
             files = self.map_files(directory.name)
             slot = info.get("active_slot")
-            if slot and not self.slots.is_customized(slot):
+            if slot and (not files or not self.slots.file_matches(slot, files[0])):
                 slot = None
             if slot:
                 active_slots[slot] = str(info.get("name") or directory.name)
@@ -395,6 +480,45 @@ class MapFileManager:
                     info.setdefault("id", directory.name)
                     maps.append(info)
         return maps
+
+    def reconcile_slots(self) -> list[dict]:
+        issues: list[dict] = []
+        for info in self.get_all_maps():
+            item_id = str(info.get("id"))
+            slot = str(info.get("active_slot") or "")
+            if not slot:
+                continue
+            files = self.map_files(item_id)
+            still_active = bool(files) and self.slots.file_matches(slot, files[0])
+            if still_active:
+                if self.slots.backup_is_stale(slot):
+                    issues.append(
+                        {
+                            "id": item_id,
+                            "name": str(info.get("name") or item_id),
+                            "slot": slot,
+                            "state": "backup_stale",
+                        }
+                    )
+                continue
+            info["last_slot"] = slot
+            info["slot_state"] = "replaced"
+            info.pop("active_slot", None)
+            self.save_map_info(item_id, info, rebuild=False)
+            issues.append(
+                {
+                    "id": item_id,
+                    "name": str(info.get("name") or item_id),
+                    "slot": slot,
+                    "state": "replaced",
+                }
+            )
+        if issues:
+            self.rebuild_index()
+        return issues
+
+    def stale_backups(self) -> list[str]:
+        return [slot for slot in self.slots.available_slots() if self.slots.backup_is_stale(slot)]
 
     def get_map_size(self, item_id: str) -> int:
         directory = self.map_dir(item_id)

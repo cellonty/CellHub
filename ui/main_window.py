@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
 
 from config import resource_path
 from i18n import tr
 from ui.styles import build_styles
-from ui.widgets.downloads_bar import DownloadsBar
+from ui.widgets.downloads_tab import DownloadsTab
 from ui.widgets.help_tab import HelpTab
 from ui.widgets.history_tab import HistoryTab
 from ui.widgets.library_tab import LibraryTab
@@ -20,6 +21,7 @@ PAGE_META = {
     "workshop": ("nav.workshop", "workshop.subtitle", True, True, True, True),
     "library": ("nav.library", "library.subtitle", False, False, True, True),
     "history": ("nav.history", "history.subtitle", False, False, False, False),
+    "downloads": ("nav.downloads", "downloads.subtitle", False, False, False, False),
     "help": ("nav.help", "help.subtitle", False, False, False, False),
     "settings": ("nav.settings", "settings.subtitle", False, False, False, False),
 }
@@ -41,6 +43,7 @@ class MainWindow(QMainWindow):
         self.workshop_tab = WorkshopTab()
         self.library_tab = LibraryTab()
         self.history_tab = HistoryTab()
+        self.downloads_tab = DownloadsTab()
         self.help_tab = HelpTab()
         self.settings_tab = SettingsTab()
 
@@ -48,6 +51,7 @@ class MainWindow(QMainWindow):
             self.workshop_tab: (self.sidebar.workshop_btn, "workshop"),
             self.library_tab: (self.sidebar.library_btn, "library"),
             self.history_tab: (self.sidebar.history_btn, "history"),
+            self.downloads_tab: (self.sidebar.downloads_btn, "downloads"),
             self.help_tab: (self.sidebar.help_btn, "help"),
             self.settings_tab: (self.sidebar.settings_btn, "settings"),
         }
@@ -56,6 +60,7 @@ class MainWindow(QMainWindow):
         self.stacked.addWidget(self.workshop_tab)
         self.stacked.addWidget(self.library_tab)
         self.stacked.addWidget(self.history_tab)
+        self.stacked.addWidget(self.downloads_tab)
         self.stacked.addWidget(self.help_tab)
         self.stacked.addWidget(self.settings_tab)
 
@@ -66,14 +71,11 @@ class MainWindow(QMainWindow):
         self.content_stack.setCurrentWidget(self.loading_screen)
         self.loading_screen.skip_btn.clicked.connect(self.finish_loading)
 
-        self.downloads_bar = DownloadsBar()
-
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(0)
         right.addWidget(self.topbar)
         right.addWidget(self.content_stack, 1)
-        right.addWidget(self.downloads_bar)
         right_widget = QWidget()
         right_widget.setLayout(right)
 
@@ -89,6 +91,7 @@ class MainWindow(QMainWindow):
         self.sidebar.workshop_btn.clicked.connect(self.show_workshop_tab)
         self.sidebar.library_btn.clicked.connect(self.show_library_tab)
         self.sidebar.history_btn.clicked.connect(self.show_history_tab)
+        self.sidebar.downloads_btn.clicked.connect(self.show_downloads_tab)
         self.sidebar.help_btn.clicked.connect(self.show_help_tab)
         self.sidebar.settings_btn.clicked.connect(self.show_settings_tab)
         self.show_workshop_tab()
@@ -136,8 +139,28 @@ class MainWindow(QMainWindow):
     def show_history_tab(self) -> None:
         self._switch_to(self.history_tab, self.sidebar.history_btn)
 
+    def show_downloads_tab(self) -> None:
+        self._switch_to(self.downloads_tab, self.sidebar.downloads_btn)
+
     def show_help_tab(self) -> None:
         self._switch_to(self.help_tab, self.sidebar.help_btn)
 
     def show_settings_tab(self) -> None:
         self._switch_to(self.settings_tab, self.sidebar.settings_btn)
+
+    def show_details(self, dialog) -> None:
+        previous = self.stacked.currentWidget()
+        if not isinstance(previous, type(dialog)):
+            self._details_previous = previous
+        dialog.setWindowFlags(Qt.Widget)
+        dialog.setParent(self.stacked)
+        self.stacked.addWidget(dialog)
+        self.stacked.setCurrentWidget(dialog)
+        dialog.finished.connect(lambda *_: self.close_details(dialog))
+
+    def close_details(self, dialog) -> None:
+        previous = getattr(self, "_details_previous", None)
+        if self.stacked.currentWidget() is dialog:
+            self.stacked.setCurrentWidget(previous or self.workshop_tab)
+        self.stacked.removeWidget(dialog)
+        dialog.deleteLater()

@@ -382,12 +382,14 @@ class MapCard(QFrame):
 
         layout.addWidget(info)
 
-        self.downloaded_badge = QLabel(f"{image_tag('check_green', 10)}&nbsp;{tr('card.downloaded')}", self.preview)
+        self.downloaded_badge = QLabel(
+            f"{image_tag('check_green', 10)}&nbsp;{tr('card.downloaded')}", self.preview
+        )
         self.downloaded_badge.setObjectName("downloadedBadge")
         self.downloaded_badge.setTextFormat(Qt.RichText)
+        self.downloaded_badge.setFixedHeight(22)
         self.downloaded_badge.hide()
-        self.downloaded_badge.adjustSize()
-        self.downloaded_badge.move(10, height - self.downloaded_badge.height() - 10)
+        self.downloaded_badge.move(10, height - 32)
 
         self.favorite_btn = QPushButton("", self.preview)
         self.favorite_btn.setObjectName("favoriteButton")

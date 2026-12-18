@@ -189,8 +189,8 @@ class AppController(QObject):
         self.window.library_tab.import_requested.connect(self._on_import_requested)
         self.window.library_tab.details_requested.connect(self._on_library_details_requested)
         self.window.settings_tab.saved.connect(self._on_settings_saved)
-        self.window.downloads_bar.cancel_requested.connect(self._on_download_cancelled)
-        self.window.downloads_bar.clear_requested.connect(self._on_downloads_cleared)
+        self.window.downloads_tab.cancel_requested.connect(self._on_download_cancelled)
+        self.window.downloads_tab.clear_requested.connect(self._on_downloads_cleared)
         self.worker.transfer_signal.connect(self._on_download_transfer)
         self.worker.library_ready.connect(self._refresh_library)
         self.worker.update_checked.connect(self._on_update_checked)
@@ -219,8 +219,17 @@ class AppController(QObject):
                 logger.info("Game path found: %s", found)
                 self._persist_setting("game_path", str(found))
 
+        issues = self.map_manager.reconcile_slots()
+        for issue in issues:
+            logger.warning(
+                "Slot %s of %s: %s", issue.get("slot"), issue.get("name"), issue.get("state")
+            )
         self.map_manager.rebuild_index()
         self._refresh_library()
+        if issues:
+            self.window.topbar.set_status(
+                tr("status.slots_changed", count=len(issues)), "warning"
+            )
         self._repair_library_previews()
         self._refresh_protection_status()
         if self.game_path and self.process_monitor.is_rocket_league_running():
@@ -744,11 +753,14 @@ class AppController(QObject):
         dialog.download_requested.connect(self._on_download_requested)
         dialog.favorite_toggled.connect(self._on_favorite_toggled)
         dialog.set_favorite(self.favorites.is_favorite(uid))
+        installed = self.map_manager.installed_names()
+        if self._normalize_name(str(map_data.get("name") or "")) in installed:
+            dialog.set_downloaded()
         if self._details_dialog is not None:
             self._details_dialog.close()
         self._details_dialog = dialog
         dialog.finished.connect(lambda: self._clear_details(dialog))
-        dialog.open()
+        self.window.show_details(dialog)
 
         async def load_details() -> None:
             details = await self._fetch_details(map_data, item_id)
@@ -1157,7 +1169,7 @@ class AppController(QObject):
             }
         )
         dialog.set_downloaded()
-        dialog.open()
+        self.window.show_details(dialog)
 
     def _refresh_library(self) -> None:
         active = self.map_manager.active_slots_by_map()
@@ -1199,7 +1211,7 @@ class AppController(QObject):
         self._refresh_history()
 
     def _refresh_downloads_bar(self) -> None:
-        self.window.downloads_bar.update_downloads(self.download_manager.get_all_downloads())
+        self.window.downloads_tab.update_downloads(self.download_manager.get_all_downloads())
 
     def _on_download_progress(self, item_id: str, status: str, progress: float) -> None:
         self.download_manager.update_progress(item_id, progress, status)

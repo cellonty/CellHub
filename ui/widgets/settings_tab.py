@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from config import APP_DATA, COLORS
+from config import APP_DATA, BACKUP_DIR, COLORS, MAPS_DIR
 from i18n import LANGUAGE_NAMES, LANGUAGES, tr
 from modules import storage
 from modules.files.game_paths import GamePathFinder
@@ -194,6 +194,26 @@ class SettingsTab(QWidget):
         self.open_data_btn.clicked.connect(self.open_data_folder)
         data_row.addWidget(self.open_data_btn)
         layout.addLayout(data_row)
+
+        shortcuts = QHBoxLayout()
+        shortcuts.setSpacing(8)
+        for key, target in (
+            ("settings.folder.maps", MAPS_DIR),
+            ("settings.folder.backups", BACKUP_DIR),
+            ("settings.folder.previews", APP_DATA / "previews"),
+        ):
+            button = QPushButton(tr(key))
+            button.setObjectName("secondaryBtn")
+            button.setMinimumHeight(32)
+            button.setCursor(Qt.PointingHandCursor)
+            button.clicked.connect(
+                lambda _checked=False, path=target: QDesktopServices.openUrl(
+                    QUrl.fromLocalFile(str(path))
+                )
+            )
+            shortcuts.addWidget(button)
+        shortcuts.addStretch()
+        layout.addLayout(shortcuts)
         self.page_layout.addWidget(data)
 
         about, layout = self._card(tr("settings.about"))

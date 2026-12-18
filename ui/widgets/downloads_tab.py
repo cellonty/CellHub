@@ -14,9 +14,7 @@ from PySide6.QtWidgets import (
 from config import COLORS
 from i18n import tr
 from ui.animations import animate_progress
-
-COLLAPSED_HEIGHT = 50
-EXPANDED_HEIGHT = 240
+from ui.icons import pixmap
 
 
 def format_bytes(value: int) -> str:
@@ -31,65 +29,40 @@ def format_bytes(value: int) -> str:
 def build_downloads_styles() -> str:
     c = COLORS
     return f"""
-#downloadsBar {{
-    background-color: {c['bg_sidebar']};
-    border-top: 1px solid {c['border']};
+#downloadsPage {{
+    background-color: {c['bg_main']};
 }}
-QPushButton#downloadsToggle {{
-    background: transparent;
-    border: none;
-    text-align: left;
-    font-size: 13px;
-    font-weight: 700;
-    color: {c['text_primary']};
-    padding: 4px 0;
-}}
-QPushButton#downloadsToggle:hover {{ color: {c['link']}; }}
-QLabel#downloadsSummary {{
+#downloadsCount {{
     color: {c['text_secondary']};
-    font-size: 11px;
-    font-weight: 600;
-}}
-QPushButton#downloadsClear {{
-    background: transparent;
-    border: none;
-    color: {c['text_secondary']};
-    font-size: 11px;
-    font-weight: 600;
-    padding: 4px 8px;
-}}
-QPushButton#downloadsClear:hover {{ color: {c['link']}; }}
-#downloadRow {{
-    border-radius: 8px;
-    background: transparent;
-}}
-#downloadRow:hover {{ background-color: {c['bg_hover']}; }}
-QLabel#rowName {{
-    color: {c['text_primary']};
     font-size: 12px;
     font-weight: 600;
 }}
-QLabel#rowStatus {{
+#downloadRow {{
+    border-radius: 10px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+        stop:0 {c['bg_card']}, stop:1 {c['bg_card_alt']});
+    border: 1px solid {c['border']};
+}}
+#downloadRow:hover {{
+    border-color: {c['border_strong']};
+}}
+#rowName {{
+    color: {c['text_primary']};
+    font-size: 13px;
+    font-weight: 650;
+}}
+#rowStatus {{
     color: {c['text_secondary']};
-    font-size: 11px;
+    font-size: 12px;
 }}
-QLabel#rowStatus[tone="accent"] {{
-    color: {c['link']};
-    font-weight: 600;
-}}
-QLabel#rowStatus[tone="success"] {{
-    color: {c['success']};
-    font-weight: 600;
-}}
-QLabel#rowStatus[tone="error"] {{
-    color: {c['error']};
-    font-weight: 600;
-}}
+#rowStatus[tone="accent"] {{ color: {c['link']}; font-weight: 600; }}
+#rowStatus[tone="success"] {{ color: {c['success']}; font-weight: 600; }}
+#rowStatus[tone="error"] {{ color: {c['error']}; font-weight: 600; }}
 QPushButton#rowCancel {{
     background-color: {c['bg_hover']};
     color: {c['text_primary']};
     border: none;
-    border-radius: 6px;
+    border-radius: 7px;
     font-size: 11px;
     font-weight: 600;
     padding: 4px 10px;
@@ -102,11 +75,26 @@ QPushButton#rowCancel:disabled {{ color: {c['text_muted']}; }}
 QProgressBar#rowProgress {{
     background-color: {c['bg_hover']};
     border: none;
-    border-radius: 2px;
+    border-radius: 3px;
 }}
 QProgressBar#rowProgress::chunk {{
-    background-color: {c['accent']};
-    border-radius: 2px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 {c['accent']}, stop:1 {c['accent_hover']});
+    border-radius: 3px;
+}}
+#downloadsEmptyGlyph {{ color: {c['text_muted']}; }}
+#downloadsEmptyTitle {{
+    color: {c['text_primary']};
+    font-size: 18px;
+    font-weight: 700;
+}}
+#downloadsEmptyHint {{
+    color: {c['text_secondary']};
+    font-size: 12px;
+}}
+#pageFooter {{
+    background-color: {c['bg_sidebar']};
+    border-top: 1px solid {c['border']};
 }}
 """
 
@@ -123,12 +111,12 @@ class DownloadRow(QWidget):
 
     def _build(self, item: dict) -> None:
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(20, 7, 20, 7)
+        layout.setContentsMargins(18, 9, 16, 9)
         layout.setSpacing(14)
 
         name = QLabel(str(item.get("name") or ""))
         name.setObjectName("rowName")
-        name.setFixedWidth(280)
+        name.setFixedWidth(300)
         name.setWordWrap(False)
         layout.addWidget(name)
 
@@ -137,19 +125,19 @@ class DownloadRow(QWidget):
         self.progress.setRange(0, 100)
         self.progress.setValue(0)
         self.progress.setTextVisible(False)
-        self.progress.setFixedHeight(5)
+        self.progress.setFixedHeight(6)
         layout.addWidget(self.progress, 1)
 
         self.status = QLabel("")
         self.status.setObjectName("rowStatus")
-        self.status.setFixedWidth(200)
+        self.status.setFixedWidth(210)
         self.status.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         layout.addWidget(self.status)
 
         self.cancel_btn = QPushButton(tr("downloads.cancel"))
         self.cancel_btn.setObjectName("rowCancel")
         self.cancel_btn.setCursor(Qt.PointingHandCursor)
-        self.cancel_btn.setFixedSize(90, 28)
+        self.cancel_btn.setFixedSize(96, 30)
         self.cancel_btn.clicked.connect(lambda: self.cancel_requested.emit(self.item_id))
         layout.addWidget(self.cancel_btn)
 
@@ -201,79 +189,80 @@ class DownloadRow(QWidget):
         )
 
 
-class DownloadsBar(QWidget):
+class DownloadsTab(QWidget):
     cancel_requested = Signal(str)
     clear_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        self.setObjectName("downloadsBar")
+        self.setObjectName("downloadsPage")
         self.setAttribute(Qt.WA_StyledBackground, True)
-        self._expanded = True
         self._rows: dict[str, DownloadRow] = {}
         self._build()
-        self.setFixedHeight(EXPANDED_HEIGHT)
-        self.hide()
+        self.setStyleSheet(build_downloads_styles())
 
     def _build(self) -> None:
-        root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
         header = QWidget()
-        header.setFixedHeight(COLLAPSED_HEIGHT)
         header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(22, 0, 22, 0)
-        header_layout.setSpacing(12)
-
-        self.toggle_btn = QPushButton("")
-        self.toggle_btn.setObjectName("downloadsToggle")
-        self.toggle_btn.setCursor(Qt.PointingHandCursor)
-        self.toggle_btn.setFixedHeight(30)
-        self.toggle_btn.clicked.connect(self.toggle)
-        header_layout.addWidget(self.toggle_btn)
-
-        self.summary = QLabel("")
-        self.summary.setObjectName("downloadsSummary")
-        header_layout.addWidget(self.summary)
+        header_layout.setContentsMargins(24, 16, 24, 8)
+        self.count_label = QLabel("")
+        self.count_label.setObjectName("downloadsCount")
+        header_layout.addWidget(self.count_label)
         header_layout.addStretch()
-
-        self.clear_btn = QPushButton(tr("downloads.clear"))
-        self.clear_btn.setObjectName("downloadsClear")
-        self.clear_btn.setCursor(Qt.PointingHandCursor)
-        self.clear_btn.setFixedHeight(28)
-        self.clear_btn.clicked.connect(self.clear_requested.emit)
-        header_layout.addWidget(self.clear_btn)
-        root.addWidget(header)
+        layout.addWidget(header)
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QScrollArea.NoFrame)
-        self.list_container = QWidget()
-        self.list_container.setStyleSheet("background: transparent;")
-        self.list_layout = QVBoxLayout(self.list_container)
-        self.list_layout.setContentsMargins(0, 0, 0, 8)
-        self.list_layout.setSpacing(0)
+        self.container = QWidget()
+        self.container.setStyleSheet("background: transparent;")
+        self.list_layout = QVBoxLayout(self.container)
+        self.list_layout.setContentsMargins(24, 8, 24, 20)
+        self.list_layout.setSpacing(10)
         self.list_layout.addStretch()
-        self.scroll.setWidget(self.list_container)
-        root.addWidget(self.scroll, 1)
+        self.scroll.setWidget(self.container)
+        layout.addWidget(self.scroll, 1)
 
-    def toggle(self) -> None:
-        self._expanded = not self._expanded
-        self.setFixedHeight(EXPANDED_HEIGHT if self._expanded else COLLAPSED_HEIGHT)
-        self.scroll.setVisible(self._expanded)
-        self._update_header()
+        self.empty_widget = QWidget()
+        empty_layout = QVBoxLayout(self.empty_widget)
+        empty_layout.setAlignment(Qt.AlignCenter)
+        empty_layout.setSpacing(8)
+        glyph = QLabel()
+        glyph.setObjectName("downloadsEmptyGlyph")
+        glyph.setAlignment(Qt.AlignCenter)
+        glyph.setPixmap(pixmap("download_gray", 64))
+        empty_layout.addWidget(glyph)
+        title = QLabel(tr("downloads.empty.title"))
+        title.setObjectName("downloadsEmptyTitle")
+        title.setAlignment(Qt.AlignCenter)
+        empty_layout.addWidget(title)
+        hint = QLabel(tr("downloads.empty.hint"))
+        hint.setObjectName("downloadsEmptyHint")
+        hint.setAlignment(Qt.AlignCenter)
+        empty_layout.addWidget(hint)
+        self.empty_widget.hide()
+        layout.addWidget(self.empty_widget, 1)
+
+        footer = QWidget()
+        footer.setObjectName("pageFooter")
+        footer_layout = QHBoxLayout(footer)
+        footer_layout.setContentsMargins(24, 12, 24, 12)
+        footer_layout.addStretch()
+        self.clear_btn = QPushButton(tr("downloads.clear"))
+        self.clear_btn.setObjectName("secondaryBtn")
+        self.clear_btn.setCursor(Qt.PointingHandCursor)
+        self.clear_btn.setMinimumHeight(34)
+        self.clear_btn.clicked.connect(self.clear_requested.emit)
+        footer_layout.addWidget(self.clear_btn)
+        self.footer = footer
+        layout.addWidget(footer)
+        self._update_state([])
 
     def update_downloads(self, items: list[dict]) -> None:
-        if not items:
-            self.hide()
-            self._clear_rows()
-            return
-
-        if not self.isVisible():
-            self.setFixedHeight(EXPANDED_HEIGHT if self._expanded else COLLAPSED_HEIGHT)
-            self.show()
-
         incoming = {str(item.get("id")): item for item in items}
         for item_id in list(self._rows):
             if item_id not in incoming:
@@ -291,23 +280,19 @@ class DownloadsBar(QWidget):
             else:
                 row.apply(item)
 
-        self._update_header()
+        self._update_state(items)
 
-    def _clear_rows(self) -> None:
-        for row in self._rows.values():
-            row.setParent(None)
-            row.deleteLater()
-        self._rows.clear()
-
-    def _update_header(self) -> None:
-        active = [row for row in self._rows.values() if row.cancel_btn.isEnabled()]
-        total = len(self._rows)
-        arrow = "▾" if self._expanded else "▸"
-        self.toggle_btn.setText(f"{arrow}  {tr('downloads.title', count=total)}")
-        if active:
-            values = [max(0, row.progress.value()) for row in self._rows.values()]
-            average = sum(values) / max(1, len(values))
-            self.summary.setText(f"{average:.0f}%")
+    def _update_state(self, items: list[dict]) -> None:
+        has_rows = bool(self._rows)
+        self.scroll.setVisible(has_rows)
+        self.empty_widget.setVisible(not has_rows)
+        self.footer.setVisible(has_rows)
+        if has_rows:
+            self.count_label.setText(tr("downloads.count", count=len(self._rows)))
+            active = any(row.cancel_btn.isEnabled() for row in self._rows.values())
+            self.clear_btn.setEnabled(not active)
         else:
-            self.summary.setText(tr("downloads.idle"))
-        self.clear_btn.setVisible(not active)
+            self.count_label.setText("")
+
+    def active_count(self) -> int:
+        return sum(1 for row in self._rows.values() if row.cancel_btn.isEnabled())
