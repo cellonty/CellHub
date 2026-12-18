@@ -5,7 +5,7 @@ import math
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -14,7 +14,7 @@ from modules.storage import APP_VERSION
 OUT = ROOT / "installer_assets"
 OUT.mkdir(parents=True, exist_ok=True)
 
-LOGO = ROOT / "assets" / "logo.png"
+LOGO_BADGE = ROOT / "assets" / "logo_badge.png"
 FONT_DIR = Path(r"C:\Windows\Fonts")
 
 
@@ -60,12 +60,6 @@ def radial_glow(size: tuple[int, int], center: tuple[float, float], radius: floa
     return layer
 
 
-def rounded_mask(size: tuple[int, int], radius: int) -> Image.Image:
-    mask = Image.new("L", size, 0)
-    ImageDraw.Draw(mask).rounded_rectangle([0, 0, size[0] - 1, size[1] - 1], radius=radius, fill=255)
-    return mask
-
-
 def spaced_text(draw: ImageDraw.ImageDraw, center_x: float, y: float, text: str, fnt: ImageFont.FreeTypeFont, fill, spacing: float) -> None:
     widths = [draw.textlength(char, font=fnt) for char in text]
     total = sum(widths) + spacing * (len(text) - 1)
@@ -75,11 +69,10 @@ def spaced_text(draw: ImageDraw.ImageDraw, center_x: float, y: float, text: str,
         x += width + spacing
 
 
-def paste_logo(base: Image.Image, box: tuple[int, int, int, int], radius: int) -> None:
+def paste_badge(base: Image.Image, box: tuple[int, int, int, int]) -> None:
     x, y, width, height = box
-    logo = Image.open(LOGO).convert("RGBA").resize((width, height), Image.Resampling.LANCZOS)
-    mask = ImageChops.multiply(logo.getchannel("A"), rounded_mask((width, height), radius))
-    base.paste(logo.convert("RGB"), (x, y), mask)
+    badge = Image.open(LOGO_BADGE).convert("RGBA").resize((width, height), Image.Resampling.LANCZOS)
+    base.paste(badge.convert("RGB"), (x, y), badge.getchannel("A"))
 
 
 def make_large() -> Image.Image:
@@ -108,13 +101,13 @@ def make_large() -> Image.Image:
         y2 = 190 + math.sin(radial) * 206
         draw.line([(x1, y1), (x2, y2)], fill=(125, 173, 255, 110), width=2)
 
-    # Logo with soft glow
+    # Badge logo with soft glow
     glow_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     glow_draw = ImageDraw.Draw(glow_layer)
-    glow_draw.rounded_rectangle([148, 124, 282, 258], radius=34, fill=(74, 133, 238, 135))
-    glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(20))
+    glow_draw.rounded_rectangle([152, 130, 286, 264], radius=32, fill=(74, 133, 238, 150))
+    glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(18))
     image = Image.alpha_composite(image, glow_layer)
-    paste_logo(image, (150, 126, 130, 130), 30)
+    paste_badge(image, (152, 130, 126, 126))
     draw = ImageDraw.Draw(image, "RGBA")
 
     # Brand typography
@@ -159,15 +152,7 @@ def make_large() -> Image.Image:
 
 
 def make_small() -> Image.Image:
-    size = 147
-    image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    glow_layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    glow_draw = ImageDraw.Draw(glow_layer)
-    glow_draw.rounded_rectangle([12, 12, 135, 135], radius=30, fill=(74, 133, 238, 180))
-    glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(8))
-    image = Image.alpha_composite(image, glow_layer)
-    paste_logo(image, (12, 12, 123, 123), 28)
-    return image
+    return Image.open(LOGO_BADGE).convert("RGBA").resize((147, 147), Image.Resampling.LANCZOS)
 
 
 large = make_large()
