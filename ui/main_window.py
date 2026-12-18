@@ -78,6 +78,8 @@ class MainWindow(QMainWindow):
         self.downloads_button.setMinimumHeight(38)
         self.downloads_button.setIcon(QIcon(str(resource_path("assets", "icons", "download_gray.png"))))
         self.downloads_button.setIconSize(QSize(18, 18))
+        self.downloads_button.setText(tr("downloads.dock.empty"))
+        self.downloads_button.setToolTip(tr("downloads.dock.hint"))
 
         right = QVBoxLayout()
         right.setContentsMargins(0, 0, 0, 0)
@@ -151,6 +153,30 @@ class MainWindow(QMainWindow):
 
     def show_downloads_tab(self) -> None:
         self._switch_to(self.downloads_tab, None)
+
+    def update_downloads_dock(self, items: list[dict]) -> None:
+        active = [item for item in items if str(item.get("status")) in {
+            "queued", "preparing", "downloading", "extracting"
+        }]
+        if not items:
+            self.downloads_button.setText(tr("downloads.dock.empty"))
+            self.downloads_button.setToolTip(tr("downloads.dock.hint"))
+            self.downloads_button.setProperty("active", False)
+        elif active:
+            primary = active[0]
+            name = str(primary.get("name") or "")
+            progress = int(float(primary.get("progress") or 0))
+            self.downloads_button.setText(
+                tr("downloads.dock.active", name=name, percent=progress, count=len(active))
+            )
+            self.downloads_button.setToolTip(tr("downloads.dock.hint"))
+            self.downloads_button.setProperty("active", True)
+        else:
+            self.downloads_button.setText(tr("downloads.dock.done", count=len(items)))
+            self.downloads_button.setToolTip(tr("downloads.dock.hint"))
+            self.downloads_button.setProperty("active", False)
+        self.downloads_button.style().unpolish(self.downloads_button)
+        self.downloads_button.style().polish(self.downloads_button)
 
     def show_help_tab(self) -> None:
         self._switch_to(self.help_tab, self.sidebar.help_btn)

@@ -1224,7 +1224,9 @@ class AppController(QObject):
         self._refresh_history()
 
     def _refresh_downloads_bar(self) -> None:
-        self.window.downloads_tab.update_downloads(self.download_manager.get_all_downloads())
+        items = self.download_manager.get_all_downloads()
+        self.window.downloads_tab.update_downloads(items)
+        self.window.update_downloads_dock(items)
 
     def _on_download_progress(self, item_id: str, status: str, progress: float) -> None:
         self.download_manager.update_progress(item_id, progress, status)

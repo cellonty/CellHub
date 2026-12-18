@@ -160,6 +160,25 @@ QProgressBar::chunk {{
     background-color: {c['accent']};
     border-radius: 3px;
 }}
+QPushButton#downloadsDock {{
+    background-color: {c['bg_sidebar']};
+    color: {c['text_secondary']};
+    border: 1px solid {c['border']};
+    border-left: none;
+    border-right: none;
+    padding: 8px 18px;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QPushButton#downloadsDock:hover {{
+    background-color: {c['bg_hover']};
+    color: {c['text_primary']};
+}}
+QPushButton#downloadsDock[active="true"] {{
+    color: {c['link']};
+    border-top-color: {c['accent']};
+}}
 
 QToolTip {{
     background-color: {c['bg_card_alt']};
