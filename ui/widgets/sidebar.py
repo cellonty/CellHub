@@ -39,9 +39,8 @@ def build_sidebar_styles() -> str:
     font-size: 11px;
 }}
 #brandLogo {{
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 {c['bg_card_alt']}, stop:1 {c['bg_card']});
-    border: 1px solid {c['border']};
+    background: transparent;
+    border: none;
     border-radius: 12px;
 }}
 #navSection {{
@@ -127,7 +126,7 @@ class Sidebar(QWidget):
             logo.setFixedSize(42, 42)
             logo.setAlignment(Qt.AlignCenter)
             logo.setPixmap(
-                QPixmap(str(logo_path)).scaled(28, 28, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                QPixmap(str(logo_path)).scaled(38, 38, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             )
             top_row.addWidget(logo)
 

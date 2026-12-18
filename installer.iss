@@ -24,7 +24,8 @@ UninstallDisplayIcon={app}\CellHub.exe
 UninstallDisplayName=CellHub
 Compression=lzma2
 SolidCompression=yes
-WizardStyle=modern dark polar includetitlebar
+WizardStyle=modern dark includetitlebar
+ShowLanguageDialog=no
 WizardImageFile=installer_assets\wizard_large.png
 WizardSmallImageFile=installer_assets\wizard_small.png
 WizardImageBackColor=$0B0D12
@@ -38,8 +39,8 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

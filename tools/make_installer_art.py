@@ -5,7 +5,7 @@ import math
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -70,16 +70,16 @@ def spaced_text(draw: ImageDraw.ImageDraw, center_x: float, y: float, text: str,
     widths = [draw.textlength(char, font=fnt) for char in text]
     total = sum(widths) + spacing * (len(text) - 1)
     x = center_x - total / 2
-    for char, width in zip(text, widths):
+    for char, width in zip(text, widths, strict=True):
         draw.text((x, y), char, font=fnt, fill=fill)
         x += width + spacing
 
 
 def paste_logo(base: Image.Image, box: tuple[int, int, int, int], radius: int) -> None:
     x, y, width, height = box
-    logo = Image.open(LOGO).convert("RGB").resize((width, height), Image.Resampling.LANCZOS)
-    mask = rounded_mask((width, height), radius)
-    base.paste(logo, (x, y), mask)
+    logo = Image.open(LOGO).convert("RGBA").resize((width, height), Image.Resampling.LANCZOS)
+    mask = ImageChops.multiply(logo.getchannel("A"), rounded_mask((width, height), radius))
+    base.paste(logo.convert("RGB"), (x, y), mask)
 
 
 def make_large() -> Image.Image:
@@ -108,15 +108,13 @@ def make_large() -> Image.Image:
         y2 = 190 + math.sin(radial) * 206
         draw.line([(x1, y1), (x2, y2)], fill=(125, 173, 255, 110), width=2)
 
-    # Logo card with glow
+    # Logo with soft glow
     glow_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     glow_draw = ImageDraw.Draw(glow_layer)
-    glow_draw.rounded_rectangle([136, 112, 294, 270], radius=34, fill=(52, 114, 224, 116))
+    glow_draw.rounded_rectangle([148, 124, 282, 258], radius=34, fill=(74, 133, 238, 135))
     glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(20))
     image = Image.alpha_composite(image, glow_layer)
-    draw = ImageDraw.Draw(image, "RGBA")
-    draw.rounded_rectangle([140, 116, 290, 266], radius=32, fill=(25, 34, 51, 245), outline=(125, 173, 255, 170), width=2)
-    paste_logo(image, (168, 144, 94, 94), 22)
+    paste_logo(image, (150, 126, 130, 130), 30)
     draw = ImageDraw.Draw(image, "RGBA")
 
     # Brand typography
@@ -165,12 +163,10 @@ def make_small() -> Image.Image:
     image = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     glow_layer = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     glow_draw = ImageDraw.Draw(glow_layer)
-    glow_draw.rounded_rectangle([14, 14, 133, 133], radius=30, fill=(52, 114, 224, 160))
+    glow_draw.rounded_rectangle([12, 12, 135, 135], radius=30, fill=(74, 133, 238, 180))
     glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(8))
     image = Image.alpha_composite(image, glow_layer)
-    draw = ImageDraw.Draw(image, "RGBA")
-    draw.rounded_rectangle([14, 14, 133, 133], radius=28, fill=(24, 33, 49, 255), outline=(125, 173, 255, 200), width=2)
-    paste_logo(image, (35, 35, 78, 78), 20)
+    paste_logo(image, (12, 12, 123, 123), 28)
     return image
 
 
