@@ -100,58 +100,36 @@ def build_card_styles() -> str:
     font-weight: 600;
 }}
 #downloadedBadge {{
-    background-color: {c['success_soft']};
+    background-color: rgba(61, 214, 140, 0.18);
     color: {c['success']};
+    border: 1px solid rgba(61, 214, 140, 0.38);
     border-radius: 7px;
     padding: 3px 8px;
     font-size: 10px;
     font-weight: 700;
 }}
 QPushButton#favoriteButton {{
-    background-color: rgba(10, 12, 18, 0.55);
+    background-color: rgba(10, 12, 18, 0.32);
     color: #FFFFFF;
-    border: 1px solid rgba(255, 255, 255, 0.20);
+    border: 1px solid rgba(255, 255, 255, 0.28);
     border-radius: 15px;
     padding: 0;
     font-size: 15px;
 }}
 QPushButton#favoriteButton:hover {{
-    background-color: rgba(10, 12, 18, 0.80);
-    border-color: rgba(255, 255, 255, 0.45);
+    background-color: rgba(10, 12, 18, 0.56);
+    border-color: rgba(255, 255, 255, 0.58);
 }}
 QPushButton#favoriteButton:checked {{
-    background-color: rgba(255, 107, 129, 0.25);
-    border-color: {c['error']};
-    color: {c['error']};
+    background-color: rgba(255, 107, 129, 0.22);
+    border-color: rgba(255, 107, 129, 0.80);
+    color: #FF6B81;
 }}
 """
 
 
 class PreviewLabel(QLabel):
-    def __init__(self, parent: QWidget | None = None):
-        super().__init__(parent)
-
-    def paintEvent(self, event) -> None:
-        super().paintEvent(event)
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing, True)
-        path = QPainterPath()
-        radius = RADIUS
-        width, height = self.width(), self.height()
-        path.moveTo(radius, 0)
-        path.lineTo(width - radius, 0)
-        path.quadTo(width, 0, width, radius)
-        path.lineTo(width, height)
-        path.lineTo(0, height)
-        path.lineTo(0, radius)
-        path.quadTo(0, 0, radius, 0)
-        path.closeSubpath()
-        painter.setClipPath(path)
-        gradient = QLinearGradient(0, height * 0.5, 0, height)
-        gradient.setColorAt(0.0, QColor(0, 0, 0, 0))
-        gradient.setColorAt(1.0, QColor(0, 0, 0, 150))
-        painter.fillRect(self.rect(), gradient)
-        painter.end()
+    pass
 
 
 def button_style(kind: str) -> str:
@@ -274,6 +252,16 @@ class MapCard(QFrame):
         path = QPainterPath()
         path.addRoundedRect(rect, RADIUS, RADIUS)
         painter.fillPath(path, QColor(c["bg_card"]))
+
+        if self._preview_path and self.preview.pixmap() is not None and not self.preview.pixmap().isNull():
+            preview_rect = QRectF(0.5, 0.5, self.width() - 1.0, self._preview_height - 1.0)
+            gradient = QLinearGradient(0, self._preview_height * 0.5, 0, self._preview_height)
+            gradient.setColorAt(0.0, QColor(0, 0, 0, 0))
+            gradient.setColorAt(1.0, QColor(0, 0, 0, 130))
+            painter.save()
+            painter.setClipRect(preview_rect)
+            painter.fillRect(preview_rect, gradient)
+            painter.restore()
 
         if self._hover > 0.01:
             glow = mix_color(c["accent"], c["accent_hover"], self._hover)

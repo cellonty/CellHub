@@ -995,8 +995,21 @@ class AppController(QObject):
         dialog.exec()
 
     def _on_delete_requested(self, item_id: str) -> None:
+        info = self.map_manager.load_map_info(item_id)
         if self.map_manager.delete_map(item_id):
+            self.history.add(
+                {
+                    "uid": f"library-{item_id}",
+                    "id": item_id,
+                    "name": str(info.get("name") or item_id),
+                    "author": str(info.get("author") or ""),
+                    "source": "library",
+                    "status": "deleted",
+                    "timestamp": datetime.now().isoformat(timespec="seconds"),
+                }
+            )
             self._refresh_library()
+            self._refresh_history()
             return
         QMessageBox.critical(self.window, tr("error.title"), tr("error.delete_failed"))
 

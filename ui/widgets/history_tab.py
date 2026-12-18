@@ -131,16 +131,25 @@ class HistoryRow(QFrame):
         text.addWidget(meta)
         layout.addLayout(text, 1)
 
-        label = tr("history.status.failed") if status == "failed" else tr("history.status.completed")
+        if status == "failed":
+            label = tr("history.status.failed")
+            tone = "error"
+        elif status == "deleted":
+            label = tr("history.status.deleted")
+            tone = "muted"
+        else:
+            label = tr("history.status.completed")
+            tone = "success"
         status_label = QLabel(label)
         status_label.setObjectName("historyStatus")
-        status_label.setProperty("tone", "error" if status == "failed" else "success")
+        status_label.setProperty("tone", tone)
         layout.addWidget(status_label, 0, Qt.AlignVCenter)
 
         redownload = QPushButton(tr("history.redownload"))
         redownload.setObjectName("historyAction")
         redownload.setIcon(icon("rotate_gray"))
         redownload.setIconSize(icon_size(14))
+        redownload.setVisible(status != "deleted")
         redownload.setCursor(Qt.PointingHandCursor)
         redownload.setMinimumHeight(32)
         redownload.clicked.connect(lambda: self.redownload_requested.emit(uid, name))
