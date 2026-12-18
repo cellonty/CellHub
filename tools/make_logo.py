@@ -28,8 +28,8 @@ def make_badge(avatar: Image.Image, size: int = 1024) -> Image.Image:
     ss = 2
     canvas = size * ss
     # Solid black rounded-square background, like the original avatar
-    pad = int(canvas * 0.035)
-    radius = int(canvas * 0.225)
+    pad = int(canvas * 0.030)
+    radius = int(canvas * 0.295)
     mask = Image.new("L", (canvas, canvas), 0)
     ImageDraw.Draw(mask).rounded_rectangle(
         [pad, pad, canvas - pad - 1, canvas - pad - 1], radius=radius, fill=255
@@ -42,8 +42,8 @@ def make_badge(avatar: Image.Image, size: int = 1024) -> Image.Image:
     draw.rounded_rectangle(
         [pad, pad, canvas - pad - 1, canvas - pad - 1],
         radius=radius,
-        outline=(255, 255, 255, 40),
-        width=max(2, int(canvas * 0.007)),
+        outline=(255, 255, 255, 48),
+        width=max(2, int(canvas * 0.008)),
     )
 
     # White avatar artwork centered on the black badge
