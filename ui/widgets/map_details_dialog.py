@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -148,18 +149,35 @@ class MapDetailsDialog(QDialog):
         self.item_id = str(map_data.get("id") or "")
         self.uid = str(map_data.get("uid") or self.item_id)
         self._gallery: list[Path] = []
+        self._current_preview_path = Path(preview_path) if preview_path is not None else None
         self._thumb_labels: list[QLabel] = []
         self._index = 0
 
         self.setWindowTitle(str(self.map_data.get("name") or ""))
         screen = parent.screen() if parent is not None else self.screen()
         area = screen.availableGeometry()
-        self._width = min(DETAILS_WIDTH, max(720, area.width() - 48))
-        self._cover_height = min(420, self._width * 9 // 16, area.height() * 2 // 5)
-        self.setFixedWidth(self._width)
+        self._width = max(720, area.width() - 48)
+        self._cover_height = min(500, self._width * 9 // 16, area.height() * 2 // 5)
+        self.setMinimumWidth(720)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setStyleSheet(build_styles() + build_details_styles())
         self._build(preview_path)
         self.resize(self._width, min(720, area.height() - 64))
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        width = max(720, self.width())
+        height = min(500, width * 9 // 16)
+        if height == self._cover_height and width == self._width:
+            return
+        self._width = width
+        self._cover_height = height
+        self.big_preview.setFixedSize(width, height)
+        self.close_btn.move(width - 44, 12)
+        if self._gallery and 0 <= self._index < len(self._gallery):
+            self._show_cover(self._gallery[self._index])
+        else:
+            self._show_cover(self._current_preview_path)
 
     def _build(self, preview_path: Path | None) -> None:
         root = QVBoxLayout(self)
