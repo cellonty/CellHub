@@ -27,21 +27,7 @@ def make_transparent(source: Path) -> Image.Image:
 def make_badge(avatar: Image.Image, size: int = 1024) -> Image.Image:
     ss = 2
     canvas = size * ss
-    # Diagonal blue gradient background
-    gradient = Image.new("RGBA", (canvas, canvas))
-    pixels = gradient.load()
-    top = (74, 133, 238)      # #4A85EE
-    bottom = (29, 74, 177)    # #1D4AB1
-    for y in range(canvas):
-        for x in range(canvas):
-            t = x / canvas * 0.35 + y / canvas * 0.65
-            pixels[x, y] = (
-                int(round(top[0] + (bottom[0] - top[0]) * t)),
-                int(round(top[1] + (bottom[1] - top[1]) * t)),
-                int(round(top[2] + (bottom[2] - top[2]) * t)),
-                255,
-            )
-
+    # Solid black rounded-square background, like the original avatar
     pad = int(canvas * 0.035)
     radius = int(canvas * 0.225)
     mask = Image.new("L", (canvas, canvas), 0)
@@ -49,27 +35,19 @@ def make_badge(avatar: Image.Image, size: int = 1024) -> Image.Image:
         [pad, pad, canvas - pad - 1, canvas - pad - 1], radius=radius, fill=255
     )
     badge = Image.new("RGBA", (canvas, canvas), (0, 0, 0, 0))
-    badge.paste(gradient, (0, 0), mask)
-
-    # Subtle glass highlight at the top
-    highlight = Image.new("RGBA", (canvas, canvas), (0, 0, 0, 0))
-    hd = ImageDraw.Draw(highlight)
-    hd.ellipse([-canvas * 0.25, -canvas * 0.65, canvas * 1.25, canvas * 0.40], fill=(255, 255, 255, 30))
-    highlight.putalpha(
-        Image.composite(highlight.getchannel("A"), Image.new("L", (canvas, canvas), 0), mask)
-    )
-    badge = Image.alpha_composite(badge, highlight)
+    black = Image.new("RGBA", (canvas, canvas), (0, 0, 0, 255))
+    badge.paste(black, (0, 0), mask)
 
     draw = ImageDraw.Draw(badge, "RGBA")
     draw.rounded_rectangle(
         [pad, pad, canvas - pad - 1, canvas - pad - 1],
         radius=radius,
-        outline=(255, 255, 255, 56),
+        outline=(255, 255, 255, 40),
         width=max(2, int(canvas * 0.007)),
     )
 
-    # White avatar artwork centered on the blue badge
-    art_size = int(canvas * 0.92)
+    # White avatar artwork centered on the black badge
+    art_size = int(canvas * 0.94)
     art = avatar.resize((art_size, art_size), Image.Resampling.LANCZOS)
     offset = (canvas - art_size) // 2
     badge.alpha_composite(art, (offset, offset))

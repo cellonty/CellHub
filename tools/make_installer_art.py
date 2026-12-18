@@ -104,7 +104,7 @@ def make_large() -> Image.Image:
     # Badge logo with soft glow
     glow_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     glow_draw = ImageDraw.Draw(glow_layer)
-    glow_draw.rounded_rectangle([152, 130, 286, 264], radius=32, fill=(74, 133, 238, 150))
+    glow_draw.rounded_rectangle([152, 130, 286, 264], radius=32, fill=(0, 0, 0, 170))
     glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(18))
     image = Image.alpha_composite(image, glow_layer)
     paste_badge(image, (152, 130, 126, 126))
