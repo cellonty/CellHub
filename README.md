@@ -20,10 +20,12 @@ Stack: **Python 3.10+ / PySide6**, `aiohttp` + `BeautifulSoup4`, `psutil`, `Pill
 
 ### Ready-to-use build (no Python needed)
 
-Download `CellHubSetup-x.y.z.exe` from the [Releases](../../releases) page and run it. The installer
-puts CellHub into `C:\Program Files\CellHub` (UAC will ask for permission), creates Start menu
-shortcuts and registers an uninstaller in *Apps & features*. Windows may show SmartScreen once
-because the file is not code-signed: *More info → Run anyway*.
+Download `CellHubSetup-x.y.z.exe` from the [Releases](../../releases) page and run it. The dark
+setup wizard lets you choose Russian or English, accept the license and pick the install folder.
+By default CellHub is installed for the current user into
+`%LOCALAPPDATA%\Programs\CellHub` without administrator rights; an optional desktop shortcut is
+offered. It creates Start menu shortcuts and registers an uninstaller in *Apps & features*.
+Windows may show SmartScreen once because the file is not code-signed: *More info → Run anyway*.
 
 ### From source
 
@@ -48,8 +50,10 @@ Dependency versions are not pinned, so pip picks builds compatible with your Pyt
 build.bat
 ```
 
-The build script creates the PyInstaller bundle and then compiles `installer.iss` with Inno Setup,
-producing `installer_output\CellHubSetup-x.y.z.exe`. Inno Setup 6 must be installed.
+The build script first creates the PyInstaller bundle (`dist\CellHub`) and then packages a
+self-contained setup wizard built with PySide6 (no Inno Setup needed):
+`installer_output\CellHubSetup-x.y.z.exe`. The setup wizard lives in `installer/` and can also be
+run from source with `python installer\setup_main.py`.
 
 ## Map sources
 
@@ -182,8 +186,8 @@ checks its size and SHA-256 (GitHub's asset `digest` field or a matching `.sha25
 executable header and free disk space before anything is closed or changed.
 
 Once every check has passed, CellHub launches the installer silently with the same install
-folder, Start Menu group, setup type, language and tasks as the previous installation, closes itself and
-shows a small "Updating..." / "Обновляется..." window in the application language. The Inno Setup
+folder, language and desktop-shortcut preference as the previous installation, closes itself and
+shows a small "Updating..." / "Обновляется..." window in the application language. The setup
 wizard is not shown. When the installer finishes, CellHub starts again automatically. If Windows
 protects the install folder (for example Program Files), the standard UAC prompt may appear once.
 
