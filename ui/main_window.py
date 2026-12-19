@@ -137,6 +137,8 @@ class MainWindow(QMainWindow):
             self.topbar.play_btn.setVisible(show_play)
         if button is not None:
             self.sidebar.set_active(button)
+        else:
+            self.sidebar.clear_active()
         if self.stacked.currentWidget() is widget:
             return
         self.stacked.setCurrentWidget(widget)

@@ -202,3 +202,13 @@ class Sidebar(QWidget):
             candidate.setIcon(icon(active_icon if candidate is button else normal_icon))
             candidate.style().unpolish(candidate)
             candidate.style().polish(candidate)
+            candidate.update()
+
+    def clear_active(self) -> None:
+        for attr, _key, normal_icon, _active_icon in NAV_ITEMS:
+            candidate = getattr(self, attr)
+            candidate.setProperty("active", False)
+            candidate.setIcon(icon(normal_icon))
+            candidate.style().unpolish(candidate)
+            candidate.style().polish(candidate)
+            candidate.update()
