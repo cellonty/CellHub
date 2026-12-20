@@ -7,10 +7,12 @@ import time
 import zipfile
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import quote, urljoin
+from urllib.parse import quote, urljoin, urlsplit
 
 import aiohttp
 from bs4 import BeautifulSoup
+
+from modules.files.archive import MAX_ARCHIVE_DOWNLOAD, safe_extract_zip
 
 logger = logging.getLogger(__name__)
 
@@ -19,8 +21,6 @@ MAP_ID_RE = re.compile(r"/maps/(\d+)")
 
 _INFO_CACHE: dict[str, tuple[float, dict]] = {}
 _CACHE_TTL = 3600.0
-MAX_UNCOMPRESSED = 2 * 1024 * 1024 * 1024
-MAX_SINGLE_FILE = 1024 * 1024 * 1024
 
 
 class LethamyrSource:
@@ -343,7 +343,7 @@ class LethamyrSource:
     ) -> list[Path] | None:
         if self._session is None:
             raise RuntimeError("LethamyrSource must be used as an async context manager")
-        if not download_url.startswith(SITE):
+        if not self._is_allowed_url(download_url):
             logger.warning("Blocked non-lethamyr download url: %s", download_url)
             return None
 
@@ -357,17 +357,10 @@ class LethamyrSource:
         if progress_callback:
             progress_callback(96.0, "extracting", 0, 0)
         try:
-            await asyncio.to_thread(self._extract, payload, output_dir)
+            await asyncio.to_thread(safe_extract_zip, payload, output_dir)
         except (zipfile.BadZipFile, OSError):
             logger.warning("lethamyr.com: downloaded file is not a valid zip")
             return None
-
-        entries = list(output_dir.iterdir())
-        if len(entries) == 1 and entries[0].is_dir():
-            wrapper = entries[0]
-            for item in list(wrapper.iterdir()):
-                item.rename(output_dir / item.name)
-            wrapper.rmdir()
 
         if progress_callback:
             progress_callback(100.0, "completed", 0, 0)
@@ -438,13 +431,19 @@ class LethamyrSource:
                     return None, "", url
                 final_url = str(response.url)
                 content_type = response.headers.get("content-type", "")
-                total = int(response.headers.get("content-length", 0))
+                total = int(response.headers.get("content-length", 0) or 0)
+                if total > MAX_ARCHIVE_DOWNLOAD:
+                    logger.warning("lethamyr.com: download too large (%s bytes)", total)
+                    return None, "", url
                 buffer = bytearray()
                 last_report = 0.0
                 async for chunk in response.content.iter_chunked(65536):
                     if cancel_check is not None and cancel_check():
                         return None, content_type, final_url
                     buffer.extend(chunk)
+                    if len(buffer) > MAX_ARCHIVE_DOWNLOAD:
+                        logger.warning("lethamyr.com: download exceeded size limit")
+                        return None, "", url
                     if progress_callback and total:
                         now = asyncio.get_event_loop().time()
                         if now - last_report >= 0.2:
@@ -468,16 +467,15 @@ class LethamyrSource:
         return head.startswith(b"<!doctype html") or head.startswith(b"<html")
 
     @staticmethod
-    def _extract(payload: BytesIO, output_dir: Path) -> None:
-        with zipfile.ZipFile(payload) as archive:
-            total = 0
-            for member in archive.infolist():
-                name = member.filename
-                if name.startswith(("/", "\\")) or ".." in Path(name).parts:
-                    raise zipfile.BadZipFile(f"unsafe path in archive: {name}")
-                if member.file_size > MAX_SINGLE_FILE:
-                    raise zipfile.BadZipFile(f"file too large in archive: {name}")
-                total += member.file_size
-            if total > MAX_UNCOMPRESSED:
-                raise zipfile.BadZipFile("archive is too large after extraction")
-            archive.extractall(output_dir)
+    def _is_allowed_url(url: str) -> bool:
+        try:
+            parsed = urlsplit(url)
+            host = (parsed.hostname or "").lower()
+        except ValueError:
+            return False
+        return (
+            parsed.scheme == "https"
+            and parsed.username is None
+            and parsed.password is None
+            and (host == "lethamyr.com" or host == "www.lethamyr.com")
+        )

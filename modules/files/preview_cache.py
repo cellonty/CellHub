@@ -10,6 +10,8 @@ import aiohttp
 logger = logging.getLogger(__name__)
 
 THUMB_SIZE = (280, 158)
+MAX_PREVIEW_BYTES = 20 * 1024 * 1024
+MAX_PREVIEW_PIXELS = 40_000_000
 
 
 class PreviewCache:
@@ -51,7 +53,17 @@ class PreviewCache:
             async with session.get(url, timeout=aiohttp.ClientTimeout(total=20)) as response:
                 if response.status != 200:
                     return None
-                target.write_bytes(await response.read())
+                length = int(response.headers.get("content-length") or 0)
+                if length > MAX_PREVIEW_BYTES:
+                    logger.debug("Preview too large (%s bytes): %s", length, url)
+                    return None
+                data = bytearray()
+                async for chunk in response.content.iter_chunked(65536):
+                    data.extend(chunk)
+                    if len(data) > MAX_PREVIEW_BYTES:
+                        logger.debug("Preview exceeded size limit: %s", url)
+                        return None
+                target.write_bytes(bytes(data))
         except (aiohttp.ClientError, OSError, asyncio.TimeoutError) as exc:
             logger.debug("Preview download failed (%s): %s", url, exc)
             return None
@@ -72,6 +84,8 @@ class PreviewCache:
         from PIL import Image
 
         with Image.open(source) as handle:
+            if handle.width * handle.height > MAX_PREVIEW_PIXELS:
+                raise ValueError("image is too large to make a thumbnail")
             image = handle.convert("RGB")
             image.thumbnail(THUMB_SIZE, Image.LANCZOS)
             image.save(target, "JPEG", quality=82)

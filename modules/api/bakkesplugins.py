@@ -7,10 +7,12 @@ import time
 import zipfile
 from io import BytesIO
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urljoin, urlsplit
 
 import aiohttp
 from bs4 import BeautifulSoup
+
+from modules.files.archive import MAX_ARCHIVE_DOWNLOAD, safe_extract_zip
 
 logger = logging.getLogger(__name__)
 
@@ -22,8 +24,6 @@ DOWNLOAD_HOSTS = ("modifyapp.com", "cdn.modifyapp.com")
 
 _INFO_CACHE: dict[str, tuple[float, dict]] = {}
 _CACHE_TTL = 3600.0
-MAX_UNCOMPRESSED = 2 * 1024 * 1024 * 1024
-MAX_SINGLE_FILE = 1024 * 1024 * 1024
 
 
 class BakkesPluginsSource:
@@ -264,7 +264,7 @@ class BakkesPluginsSource:
         download_url = ""
         for anchor in soup.find_all("a", href=True):
             if FILE_API_RE.search(anchor["href"]):
-                download_url = SITE + anchor["href"]
+                download_url = urljoin(SITE + "/", anchor["href"])
                 break
 
         rating = 0.0
@@ -389,8 +389,9 @@ class BakkesPluginsSource:
     ) -> list[Path] | None:
         if self._session is None:
             raise RuntimeError("BakkesPluginsSource must be used as an async context manager")
-        if not download_url.startswith(SITE):
+        if not self._is_allowed_url(download_url):
             logger.warning("Blocked non-modifyapp download url: %s", download_url)
+            return None
 
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -402,14 +403,23 @@ class BakkesPluginsSource:
                 if response.status != 200:
                     logger.warning("Modify CDN returned HTTP %s", response.status)
                     return None
-                total = int(response.headers.get("content-length", 0))
+                if not self._is_allowed_url(str(response.url)):
+                    logger.warning("Blocked redirect from modifyapp: %s", response.url)
+                    return None
+                total = int(response.headers.get("content-length", 0) or 0)
+                if total > MAX_ARCHIVE_DOWNLOAD:
+                    logger.warning("Modify archive is too large: %s bytes", total)
+                    return None
                 downloaded = 0
                 last_report = 0.0
                 async for chunk in response.content.iter_chunked(65536):
                     if cancel_check is not None and cancel_check():
                         return None
-                    payload.write(chunk)
                     downloaded += len(chunk)
+                    if downloaded > MAX_ARCHIVE_DOWNLOAD:
+                        logger.warning("Modify download exceeded size limit")
+                        return None
+                    payload.write(chunk)
                     now = asyncio.get_event_loop().time()
                     if progress_callback and total and now - last_report >= 0.2:
                         last_report = now
@@ -426,17 +436,10 @@ class BakkesPluginsSource:
         if progress_callback:
             progress_callback(96.0, "extracting", 0, 0)
         try:
-            await asyncio.to_thread(self._extract, payload, output_dir)
+            await asyncio.to_thread(safe_extract_zip, payload, output_dir)
         except (zipfile.BadZipFile, OSError):
             logger.warning("Downloaded file is not a valid zip")
             return None
-
-        entries = list(output_dir.iterdir())
-        if len(entries) == 1 and entries[0].is_dir():
-            wrapper = entries[0]
-            for item in list(wrapper.iterdir()):
-                item.rename(output_dir / item.name)
-            wrapper.rmdir()
 
         if progress_callback:
             progress_callback(100.0, "completed", 0, 0)
@@ -445,16 +448,15 @@ class BakkesPluginsSource:
         return files or None
 
     @staticmethod
-    def _extract(payload: BytesIO, output_dir: Path) -> None:
-        with zipfile.ZipFile(payload) as archive:
-            total = 0
-            for member in archive.infolist():
-                name = member.filename
-                if name.startswith(("/", "\\")) or ".." in Path(name).parts:
-                    raise zipfile.BadZipFile(f"unsafe path in archive: {name}")
-                if member.file_size > MAX_SINGLE_FILE:
-                    raise zipfile.BadZipFile(f"file too large in archive: {name}")
-                total += member.file_size
-            if total > MAX_UNCOMPRESSED:
-                raise zipfile.BadZipFile("archive is too large after extraction")
-            archive.extractall(output_dir)
+    def _is_allowed_url(url: str) -> bool:
+        try:
+            parsed = urlsplit(url)
+            host = (parsed.hostname or "").lower()
+        except ValueError:
+            return False
+        return (
+            parsed.scheme == "https"
+            and parsed.username is None
+            and parsed.password is None
+            and (host in DOWNLOAD_HOSTS or host.endswith(".modifyapp.com"))
+        )

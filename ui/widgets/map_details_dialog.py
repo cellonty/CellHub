@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import html as html_module
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QPixmap
@@ -25,6 +27,22 @@ from ui.widgets.map_card import format_count, rounded_pixmap
 DETAILS_WIDTH = 860
 THUMB_WIDTH = 128
 THUMB_HEIGHT = 72
+
+
+def _is_safe_url(url: str, hosts: tuple[str, ...]) -> bool:
+    if not url or any(ch in url for ch in ("'", '"', "<", ">", " ", "\t", "\n", "\r")):
+        return False
+    try:
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "https"
+        and parsed.username is None
+        and parsed.password is None
+        and any(host == allowed or host.endswith("." + allowed) for allowed in hosts)
+    )
 
 
 def build_details_styles() -> str:
@@ -156,18 +174,24 @@ class MapDetailsDialog(QDialog):
         self.setWindowTitle(str(self.map_data.get("name") or ""))
         screen = parent.screen() if parent is not None else self.screen()
         area = screen.availableGeometry()
-        self._width = max(720, area.width() - 48)
-        self._cover_height = min(500, self._width * 9 // 16, area.height() * 2 // 5)
+        self._width = max(720, parent.width() if parent is not None else area.width() - 48)
+        self._cover_height = self._compute_cover_height(self._width)
         self.setMinimumWidth(720)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setStyleSheet(build_styles() + build_details_styles())
         self._build(preview_path)
         self.resize(self._width, min(720, area.height() - 64))
 
+    def _compute_cover_height(self, width: int) -> int:
+        parent = self.parentWidget()
+        window = parent.window() if parent is not None else None
+        window_height = window.height() if window is not None else self.screen().availableGeometry().height()
+        return max(230, min(430, width * 9 // 16, int(window_height * 0.40)))
+
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         width = max(720, self.width())
-        height = min(500, width * 9 // 16)
+        height = self._compute_cover_height(width)
         if height == self._cover_height and width == self._width:
             return
         self._width = width
@@ -291,6 +315,8 @@ class MapDetailsDialog(QDialog):
         buttons.addWidget(self.download_btn)
 
         page_url = str(self.map_data.get("url") or "")
+        if not _is_safe_url(page_url, ("modifyapp.com", "lethamyr.com")):
+            page_url = ""
         self.open_btn = QPushButton(tr("details.open_page"))
         self.open_btn.setObjectName("detailsSecondary")
         self.open_btn.setIcon(icon("external_link_gray"))
@@ -357,12 +383,13 @@ class MapDetailsDialog(QDialog):
                 f"&nbsp;{rating_value:.1f}</span>{count_text}"
             )
 
-        author = details.get("author") or self.map_data.get("author") or "Unknown"
+        author = html_module.escape(str(details.get("author") or self.map_data.get("author") or "Unknown"))
         author_url = str(details.get("author_url") or "")
-        if author_url:
+        if author_url and _is_safe_url(author_url, ("modifyapp.com",)):
+            safe_author_url = html_module.escape(author_url, quote=True)
             self.author_label.setText(
                 f"<span style='color:{c['text_secondary']}'>{tr('details.author')}</span> "
-                f"<a href='{author_url}' style='color:{c['link']};text-decoration:none'>{author}</a>"
+                f"<a href='{safe_author_url}' style='color:{c['link']};text-decoration:none'>{author}</a>"
             )
         else:
             self.author_label.setText(f"{tr('details.author')} {author}")

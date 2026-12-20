@@ -1357,7 +1357,7 @@ class AppController(QObject):
         if install_dir is None or not Path(sys.executable).is_file():
             dialog.set_error(tr("update.install_only"))
             return
-        version = str(info.get("version") or "update")
+        version = re.sub(r"[^0-9A-Za-z._-]+", "_", str(info.get("version") or "update")).strip("._") or "update"
         safe_name = Path(asset_name).name
         target = updater.updates_directory() / version / safe_name
         expected_size = int(info.get("asset_size") or 0)
@@ -1420,7 +1420,7 @@ class AppController(QObject):
                 dialog.set_error(tr("update.install_only"))
             return
         info = self._update_info or {}
-        version = str(info.get("version") or "update")
+        version = re.sub(r"[^0-9A-Za-z._-]+", "_", str(info.get("version") or "update")).strip("._") or "update"
         started = updater.launch_installer(
             Path(payload),
             install_dir,

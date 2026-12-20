@@ -343,7 +343,11 @@ class MapCard(QFrame):
         rating = float(self.map_data.get("rating") or 0)
         downloads_count = int(self.map_data.get("subscriptions") or 0)
         active_slot = str(self.map_data.get("active_slot") or "")
-        stats = QHBoxLayout()
+        stats_widget = QWidget()
+        stats_widget.setFixedHeight(22)
+        stats_widget.setStyleSheet("background: transparent;")
+        stats = QHBoxLayout(stats_widget)
+        stats.setContentsMargins(0, 0, 0, 0)
         stats.setSpacing(14)
         if rating > 0:
             rating_label = QLabel(f"{image_tag('star_gold', 12)}&nbsp;{rating:.1f}")
@@ -363,7 +367,7 @@ class MapCard(QFrame):
             badge.setObjectName("cardSlot")
             badge.setTextFormat(Qt.RichText)
             stats.addWidget(badge)
-        info_layout.addLayout(stats)
+        info_layout.addWidget(stats_widget)
 
         if self._buttons:
             row = QHBoxLayout()

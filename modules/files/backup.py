@@ -202,9 +202,13 @@ class SlotManager:
 
     def create_backup(self, slot: str) -> bool:
         if self.has_backup(slot):
-            if not self.backup_record(slot):
+            state = self.backup_state(slot)
+            if state == "corrupt":
+                logger.error("Backup of %s is corrupt, refusing to use it", slot)
+                return False
+            if state == "unverified" and not self.backup_record(slot):
                 self._record_backup(slot, "existing")
-            return True
+            return state in ("ok", "unverified")
         source = self.slot_path(slot)
         if source is None or not source.exists():
             logger.error("Slot file not found: %s", slot)
@@ -257,11 +261,17 @@ class SlotManager:
             return False
         state = self.backup_state(slot)
         if state == "corrupt":
-            logger.warning("Backup of %s is corrupt, refusing to restore it", slot)
+            logger.error("Backup of %s is corrupt, refusing to restore it", slot)
+            return False
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(backup, target)
             self._hash_cache.clear()
+            if state == "ok":
+                expected = str(self.backup_record(slot).get("sha1") or "")
+                if expected and self.file_hash(target) != expected:
+                    logger.error("Restored slot %s failed integrity verification", slot)
+                    return False
             return True
         except OSError as exc:
             logger.error("Could not restore %s: %s", slot, exc)
@@ -436,20 +446,36 @@ class MapFileManager:
         restored = 0
         if slot and self.slots.restore(slot):
             restored = 1
-        if slot:
             info["last_slot"] = slot
-        info.pop("active_slot", None)
-        self.save_map_info(item_id, info)
+            info.pop("active_slot", None)
+            self.save_map_info(item_id, info)
+        elif not slot:
+            info.pop("active_slot", None)
+            self.save_map_info(item_id, info)
         return restored
 
     def deactivate_all(self) -> int:
-        restored = self.slots.restore_all()
+        restored = 0
+        handled: set[str] = set()
         for info in self.get_all_maps():
-            slot = info.pop("active_slot", None)
+            slot = info.get("active_slot")
             if slot is None:
                 continue
+            if slot in handled:
+                continue
+            handled.add(slot)
+            if not self.slots.restore(slot):
+                logger.error("Could not restore original slot %s", slot)
+                continue
+            restored += 1
+            info.pop("active_slot", None)
             info["last_slot"] = slot
             self.save_map_info(str(info.get("id")), info, rebuild=False)
+        for slot in self.slots.customized_slots():
+            if slot in handled:
+                continue
+            if self.slots.restore(slot):
+                restored += 1
         if restored:
             self.rebuild_index()
         return restored
