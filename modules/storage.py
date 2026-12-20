@@ -7,7 +7,7 @@ import os
 import shutil
 from pathlib import Path
 
-APP_VERSION = "1.2.4"
+APP_VERSION = "1.2.5"
 SCHEMA_VERSION = 3
 
 logger = logging.getLogger(__name__)

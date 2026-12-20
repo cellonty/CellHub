@@ -40,7 +40,7 @@ if errorlevel 1 (
 echo [2/3] Building CellHub Setup wizard ...
 python -m PyInstaller ^
     --noconfirm --clean --onefile --windowed ^
-    --name CellHubSetup-1.2.4 ^
+    --name CellHubSetup-1.2.5 ^
     --icon assets/logo.ico ^
     --version-file installer_version_info.txt ^
     --distpath installer_output ^
@@ -66,7 +66,7 @@ if errorlevel 1 (
 )
 
 echo [3/3] Writing installer checksum ...
-powershell -NoProfile -Command "$h = (Get-FileHash 'installer_output\CellHubSetup-1.2.4.exe' -Algorithm SHA256).Hash.ToLower(); Set-Content -Path 'installer_output\CellHubSetup-1.2.4.exe.sha256' -Value ($h + '  CellHubSetup-1.2.4.exe') -Encoding ascii"
+powershell -NoProfile -Command "$h = (Get-FileHash 'installer_output\CellHubSetup-1.2.5.exe' -Algorithm SHA256).Hash.ToLower(); Set-Content -Path 'installer_output\CellHubSetup-1.2.5.exe.sha256' -Value ($h + '  CellHubSetup-1.2.5.exe') -Encoding ascii"
 if errorlevel 1 (
     echo.
     echo [ERROR] Checksum creation failed.
@@ -75,6 +75,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo Done: installer_output\CellHubSetup-1.2.4.exe
+echo Done: installer_output\CellHubSetup-1.2.5.exe
 echo.
 pause

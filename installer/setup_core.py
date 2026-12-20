@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 APP_NAME = "CellHub"
-APP_VERSION = "1.2.4"
+APP_VERSION = "1.2.5"
 APP_EXE = "CellHub.exe"
 UNINSTALLER = "uninstall.exe"
 ARP_KEY = "CellHub"
