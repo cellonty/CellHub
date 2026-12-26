@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -114,11 +115,14 @@ class DownloadRow(QWidget):
         layout.setContentsMargins(18, 9, 16, 9)
         layout.setSpacing(14)
 
-        name = QLabel(str(item.get("name") or ""))
+        title = str(item.get("name") or "")
+        name = QLabel(title)
+        name.setTextFormat(Qt.PlainText)
         name.setObjectName("rowName")
-        name.setFixedWidth(300)
-        name.setWordWrap(False)
-        layout.addWidget(name)
+        name.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        name.setWordWrap(True)
+        name.setToolTip(title)
+        layout.addWidget(name, 2)
 
         self.progress = QProgressBar()
         self.progress.setObjectName("rowProgress")
@@ -130,14 +134,15 @@ class DownloadRow(QWidget):
 
         self.status = QLabel("")
         self.status.setObjectName("rowStatus")
-        self.status.setFixedWidth(210)
+        self.status.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.status.setWordWrap(True)
         self.status.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        layout.addWidget(self.status)
+        layout.addWidget(self.status, 2)
 
         self.cancel_btn = QPushButton(tr("downloads.cancel"))
         self.cancel_btn.setObjectName("rowCancel")
         self.cancel_btn.setCursor(Qt.PointingHandCursor)
-        self.cancel_btn.setFixedSize(96, 30)
+        self.cancel_btn.setMinimumSize(96, 30)
         self.cancel_btn.clicked.connect(lambda: self.cancel_requested.emit(self.item_id))
         layout.addWidget(self.cancel_btn)
 
@@ -179,9 +184,6 @@ class DownloadRow(QWidget):
         else:
             self._set_tone(tr("downloads.queued"), "muted")
 
-        self.cancel_btn.setEnabled(
-            status in ("queued", "preparing", "downloading", "extracting")
-        )
         self.cancel_btn.setText(
             tr("downloads.remove")
             if status in ("completed", "cancelled", "error")
@@ -289,10 +291,8 @@ class DownloadsTab(QWidget):
         self.footer.setVisible(has_rows)
         if has_rows:
             self.count_label.setText(tr("downloads.count", count=len(self._rows)))
-            active = any(row.cancel_btn.isEnabled() for row in self._rows.values())
-            self.clear_btn.setEnabled(not active)
+            self.clear_btn.setEnabled(
+                any(item.get("status") in ("completed", "cancelled", "error") for item in items)
+            )
         else:
             self.count_label.setText("")
-
-    def active_count(self) -> int:
-        return sum(1 for row in self._rows.values() if row.cancel_btn.isEnabled())

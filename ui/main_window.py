@@ -110,6 +110,7 @@ class MainWindow(QMainWindow):
         if settings.get("game_path"):
             self.settings_tab.set_game_path(settings["game_path"])
         self.settings_tab.set_auto_restore(bool(settings.get("auto_restore", False)))
+        self.settings_tab.set_auto_start(bool(settings.get("auto_start", False)))
         self.settings_tab.set_language(str(settings.get("language") or "en"))
 
     def set_loading_progress(self, percent: float, loaded: int = 0, estimate: int = 0) -> None:

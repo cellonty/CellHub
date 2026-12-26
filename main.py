@@ -6,8 +6,10 @@ import hashlib
 import json
 import logging
 import os
+import random
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -19,7 +21,7 @@ from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from config import APP_DATA, BACKUP_DIR, MAPS_DIR
-from modules import storage, updater
+from modules import data_backup, storage, updater
 from i18n import DEFAULT_LANGUAGE, get_language, set_language, tr
 from modules.api.bakkesplugins import BakkesPluginsSource
 from modules.api.lethamyr import LethamyrSource
@@ -29,11 +31,13 @@ from modules.history import DownloadHistory
 from modules.files.backup import SlotManager, MapFileManager, slot_display_name, suggest_slot
 from modules.files.game_paths import GamePathFinder
 from modules.files.preview_cache import PreviewCache
+from modules.files.slot_report import build_slot_report
 from modules.process.monitor import ProcessMonitor
 from ui.main_window import MainWindow
 from ui.widgets.map_details_dialog import MapDetailsDialog
 from ui.widgets.update_dialog import UpdateDialog
 from ui.widgets.slot_dialog import SlotDialog
+from ui.widgets.slot_report_dialog import SlotReportDialog
 
 def sha1_file(path: Path) -> str:
     digest = hashlib.sha1()
@@ -203,9 +207,139 @@ class AppController(QObject):
         self.window.history_tab.clear_requested.connect(self._on_history_cleared)
         self.window.settings_tab.check_updates_requested.connect(self._on_check_updates_clicked)
         self.window.sidebar.update_requested.connect(self._on_update_badge_clicked)
+        self.window.library_tab.check_slots_requested.connect(self._on_check_slots)
+        self.window.settings_tab.export_requested.connect(self._on_export_data)
+        self.window.settings_tab.import_requested.connect(self._on_import_data)
+        self.window.settings_tab.clear_cache_requested.connect(self._on_clear_cache)
+        self._install_shortcuts()
+
+    def _install_shortcuts(self) -> None:
+        from PySide6.QtGui import QKeySequence, QShortcut
+
+        self._shortcuts = []
+        mapping = {
+            "Ctrl+F": self._focus_search,
+            "Ctrl+1": self.window.show_workshop_tab,
+            "Ctrl+2": self.window.show_library_tab,
+            "Ctrl+3": self.window.show_downloads_tab,
+            "Ctrl+4": self.window.show_history_tab,
+            "Ctrl+5": self.window.show_help_tab,
+            "Ctrl+6": self.window.show_settings_tab,
+            "F5": self._on_random_map,
+        }
+        for keys, callback in mapping.items():
+            shortcut = QShortcut(QKeySequence(keys), self.window)
+            shortcut.activated.connect(callback)
+            self._shortcuts.append(shortcut)
+
+    def _focus_search(self) -> None:
+        self.window.show_workshop_tab()
+        self.window.topbar.search_input.setFocus()
+        self.window.topbar.search_input.selectAll()
+
+    def _on_random_map(self) -> None:
+        items = self._filtered()
+        if not items:
+            self.window.topbar.set_status(tr("status.no_maps"), "warning")
+            return
+        item = random.choice(items)
+        self.window.topbar.set_status(tr("status.random_map", name=str(item.get("name") or "")), "success")
+        self._on_details_requested(str(item.get("uid")))
+
+    def _on_check_slots(self) -> None:
+        report = build_slot_report(self.map_manager)
+        dialog = SlotReportDialog(report, self.window)
+        dialog.exec()
+
+    def _on_export_data(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        default = str(Path.home() / f"CellHub-backup-{datetime.now().strftime('%Y%m%d')}.json")
+        path, _ = QFileDialog.getSaveFileName(
+            self.window, tr("backup.export.title"), default, tr("backup.filter") + " (*.json)"
+        )
+        if not path:
+            return
+        payload = data_backup.build_export(
+            list(self.favorites.all()),
+            self.history.entries(),
+            self.map_manager.get_all_maps(),
+            storage.load_settings(SETTINGS_FILE),
+        )
+        if data_backup.export_to_file(path, payload):
+            QMessageBox.information(
+                self.window,
+                tr("backup.export.title"),
+                tr("backup.export.done", count=len(payload["favorites"]), file=Path(path).name),
+            )
+        else:
+            QMessageBox.critical(self.window, tr("error.title"), tr("backup.export.failed"))
+
+    def _on_import_data(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        path, _ = QFileDialog.getOpenFileName(
+            self.window, tr("backup.import.title"), str(Path.home()), tr("backup.filter") + " (*.json)"
+        )
+        if not path:
+            return
+        data, reason = data_backup.parse_import(path)
+        if data is None:
+            QMessageBox.warning(self.window, tr("backup.import.title"), tr("backup.import.invalid", reason=reason))
+            return
+        answer = QMessageBox.question(
+            self.window,
+            tr("backup.import.title"),
+            tr("backup.import.question", favorites=len(data["favorites"]), history=len(data["history"])),
+            QMessageBox.Yes | QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        merged_favorites = data_backup.merge_favorites(self.favorites.all(), data["favorites"])
+        for uid in sorted(merged_favorites - self.favorites.all()):
+            self.favorites.toggle(uid)
+        merged_history = data_backup.merge_history(self.history.entries(), data["history"])
+        self.history._entries = merged_history
+        self.history._save()
+        self.window.workshop_tab.set_favorites(self.favorites.all())
+        if self._catalog_loaded:
+            self._apply_filter()
+        self._refresh_history()
+        QMessageBox.information(self.window, tr("backup.import.title"), tr("backup.import.done"))
+
+    def _on_clear_cache(self) -> None:
+        answer = QMessageBox.question(
+            self.window,
+            tr("settings.clear_cache.title"),
+            tr("settings.clear_cache.question"),
+            QMessageBox.Yes | QMessageBox.No,
+        )
+        if answer != QMessageBox.Yes:
+            return
+        cache_file = APP_DATA / "catalog_cache.json"
+        removed = False
+        try:
+            if cache_file.exists():
+                cache_file.unlink()
+                removed = True
+        except OSError:
+            pass
+        QMessageBox.information(
+            self.window,
+            tr("settings.clear_cache.title"),
+            tr("settings.clear_cache.done") if removed else tr("settings.clear_cache.nothing"),
+        )
 
     def _initialize(self) -> None:
-        stored = str(storage.load_settings(SETTINGS_FILE).get("game_path") or "")
+        startup_settings = storage.load_settings(SETTINGS_FILE)
+        saved_sort = str(startup_settings.get("sort_by") or "trending")
+        if saved_sort in SORT_VALUES:
+            self._sort_by = saved_sort
+            combo = self.window.topbar.sort_combo
+            combo.blockSignals(True)
+            combo.setCurrentIndex(SORT_VALUES.index(saved_sort))
+            combo.blockSignals(False)
+        stored = str(startup_settings.get("game_path") or "")
         if stored and GamePathFinder.validate_game_path(stored):
             self._set_game_root(Path(stored))
             self.window.settings_tab.set_game_path(stored)
@@ -269,6 +403,11 @@ class AppController(QObject):
     def _run_search(self, query: str = "", sort_by: str = "trending", force_reload: bool = False) -> None:
         self._query = query
         self._sort_by = sort_by
+        if not query and not force_reload:
+            settings = storage.load_settings(SETTINGS_FILE)
+            settings["last_query"] = query
+            settings["sort_by"] = sort_by
+            storage.save_settings(SETTINGS_FILE, settings)
         self.window.workshop_tab.set_loading(True)
 
         if self._catalog_loaded and not force_reload:
@@ -540,6 +679,9 @@ class AppController(QObject):
     def _on_sort_changed(self, _sort_text: str) -> None:
         index = self.window.topbar.sort_combo.currentIndex()
         sort_by = SORT_VALUES[index] if 0 <= index < len(SORT_VALUES) else "trending"
+        settings = storage.load_settings(SETTINGS_FILE)
+        settings["sort_by"] = sort_by
+        storage.save_settings(SETTINGS_FILE, settings)
         self._run_search(self._query, sort_by)
 
     def _on_source_filter_changed(self, source: str) -> None:
@@ -1062,7 +1204,42 @@ class AppController(QObject):
         if path_text and GamePathFinder.validate_game_path(path_text):
             self._set_game_root(Path(path_text))
             self._refresh_protection_status()
+        self._persist_setting("auto_start", self.window.settings_tab.get_auto_start())
+        self._persist_setting("auto_restore", self.window.settings_tab.get_auto_restore())
+        self._sync_auto_start(bool(storage.load_settings(SETTINGS_FILE).get("auto_start", False)))
         self._offer_restart()
+
+    @staticmethod
+    def _startup_shortcut_path() -> Path:
+        if os.name == "nt":
+            base = Path(os.environ.get("APPDATA") or Path.home())
+            return base / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "CellHub.lnk"
+        return APP_DATA / "autostart"
+
+    def _sync_auto_start(self, enabled: bool) -> None:
+        shortcut = self._startup_shortcut_path()
+        try:
+            if enabled and getattr(sys, "frozen", False) and os.name == "nt":
+                shortcut.parent.mkdir(parents=True, exist_ok=True)
+                target = str(Path(sys.executable))
+                workdir = str(Path(sys.executable).parent)
+                script = (
+                    "$shell = New-Object -ComObject WScript.Shell; "
+                    f"$s = $shell.CreateShortcut('{shortcut}'); "
+                    f"$s.TargetPath = '{target}'; "
+                    f"$s.WorkingDirectory = '{workdir}'; "
+                    f"$s.IconLocation = '{target},0'; $s.Save()"
+                )
+                subprocess.run(
+                    ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", script],
+                    capture_output=True,
+                    timeout=15,
+                    check=False,
+                )
+            elif not enabled:
+                shortcut.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("Could not update auto-start shortcut: %s", exc)
 
     def _offer_restart(self) -> None:
         box = QMessageBox(self.window)

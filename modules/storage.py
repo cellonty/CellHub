@@ -19,6 +19,8 @@ DEFAULT_SETTINGS = {
     "game_path": "",
     "page_size": 24,
     "auto_restore": False,
+    "auto_start": False,
+    "sort_by": "trending",
 }
 
 

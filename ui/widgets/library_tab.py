@@ -59,6 +59,7 @@ class LibraryTab(QWidget):
     restore_requested = Signal()
     import_requested = Signal(str)
     details_requested = Signal(str)
+    check_slots_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -139,6 +140,15 @@ class LibraryTab(QWidget):
         self.import_btn.setCursor(Qt.PointingHandCursor)
         self.import_btn.clicked.connect(self._pick_file)
         bottom.addWidget(self.import_btn)
+
+        self.check_slots_btn = QPushButton(tr("library.check_slots"))
+        self.check_slots_btn.setObjectName("secondaryBtn")
+        self.check_slots_btn.setIcon(icon("check_link"))
+        self.check_slots_btn.setIconSize(icon_size(15))
+        self.check_slots_btn.setMinimumHeight(38)
+        self.check_slots_btn.setCursor(Qt.PointingHandCursor)
+        self.check_slots_btn.clicked.connect(self.check_slots_requested.emit)
+        bottom.addWidget(self.check_slots_btn)
 
         bottom.addStretch()
 

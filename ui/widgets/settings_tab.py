@@ -92,6 +92,9 @@ QPushButton#updateButton:disabled {{
 class SettingsTab(QWidget):
     saved = Signal()
     check_updates_requested = Signal()
+    export_requested = Signal()
+    import_requested = Signal()
+    clear_cache_requested = Signal()
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -177,6 +180,8 @@ class SettingsTab(QWidget):
         restore, layout = self._card(tr("settings.restore"), tr("settings.auto_restore_hint"))
         self.auto_restore_check = QCheckBox(tr("settings.auto_restore"))
         layout.addWidget(self.auto_restore_check)
+        self.auto_start_check = QCheckBox(tr("settings.auto_start"))
+        layout.addWidget(self.auto_start_check)
         self.page_layout.addWidget(restore)
 
         data, layout = self._card(tr("settings.data_folder"), tr("settings.data_hint"))
@@ -214,6 +219,33 @@ class SettingsTab(QWidget):
             shortcuts.addWidget(button)
         shortcuts.addStretch()
         layout.addLayout(shortcuts)
+
+        backup_row = QHBoxLayout()
+        backup_row.setSpacing(8)
+        self.export_btn = QPushButton(tr("backup.export.button"))
+        self.export_btn.setObjectName("secondaryBtn")
+        self.export_btn.setMinimumHeight(34)
+        self.export_btn.setCursor(Qt.PointingHandCursor)
+        self.export_btn.clicked.connect(self.export_requested.emit)
+        backup_row.addWidget(self.export_btn)
+        self.import_btn = QPushButton(tr("backup.import.button"))
+        self.import_btn.setObjectName("secondaryBtn")
+        self.import_btn.setMinimumHeight(34)
+        self.import_btn.setCursor(Qt.PointingHandCursor)
+        self.import_btn.clicked.connect(self.import_requested.emit)
+        backup_row.addWidget(self.import_btn)
+        backup_row.addStretch()
+        layout.addLayout(backup_row)
+
+        cache_row = QHBoxLayout()
+        self.clear_cache_btn = QPushButton(tr("settings.clear_cache.button"))
+        self.clear_cache_btn.setObjectName("secondaryBtn")
+        self.clear_cache_btn.setMinimumHeight(34)
+        self.clear_cache_btn.setCursor(Qt.PointingHandCursor)
+        self.clear_cache_btn.clicked.connect(self.clear_cache_requested.emit)
+        cache_row.addWidget(self.clear_cache_btn)
+        cache_row.addStretch()
+        layout.addLayout(cache_row)
         self.page_layout.addWidget(data)
 
         about, layout = self._card(tr("settings.about"))
@@ -302,6 +334,12 @@ class SettingsTab(QWidget):
     def get_auto_restore(self) -> bool:
         return self.auto_restore_check.isChecked()
 
+    def set_auto_start(self, enabled: bool) -> None:
+        self.auto_start_check.setChecked(bool(enabled))
+
+    def get_auto_start(self) -> bool:
+        return self.auto_start_check.isChecked()
+
     def set_game_path(self, path: str) -> None:
         self.game_path_input.setText(str(path))
 
@@ -321,6 +359,7 @@ class SettingsTab(QWidget):
         settings["game_path"] = self.get_game_path()
         settings["language"] = self.get_language()
         settings["auto_restore"] = self.get_auto_restore()
+        settings["auto_start"] = self.get_auto_start()
         settings.pop("theme", None)
         if not storage.save_settings(SETTINGS_PATH, settings):
             reason = storage.LAST_WRITE_ERROR or str(SETTINGS_PATH)
