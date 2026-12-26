@@ -427,6 +427,89 @@ def is_target_writable(target: Path) -> bool:
     return _directory_writable(target.parent)
 
 
+def _processes_under(target: Path) -> list[int]:
+    """Return PIDs of running CellHub processes whose executable lives under target."""
+    target = Path(target)
+    try:
+        root = str(target.resolve()).lower()
+    except OSError:
+        return []
+    pids: list[int] = []
+    try:
+        import psutil
+    except ImportError:
+        psutil = None
+    if psutil is not None:
+        for proc in psutil.process_iter(["pid", "exe", "name"]):
+            try:
+                exe = str(proc.info.get("exe") or "")
+                name = str(proc.info.get("name") or "").lower()
+                if not exe:
+                    continue
+                if exe.lower().startswith(root + "\\") or exe.lower() == root:
+                    if name in (APP_EXE.lower(), UNINSTALLER.lower()):
+                        if proc.info.get("pid") != os.getpid():
+                            pids.append(int(proc.info["pid"]))
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                continue
+        return pids
+    try:
+        import csv
+        import io
+        output = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command",
+             "Get-CimInstance Win32_Process | Select-Object ProcessId,ExecutablePath | ConvertTo-Csv -NoTypeInformation"],
+            capture_output=True, text=True, timeout=15, creationflags=FLAGS_NO_WINDOW,
+        ).stdout
+        for row in csv.DictReader(io.StringIO(output)):
+            exe = str(row.get("ExecutablePath") or "")
+            if not exe:
+                continue
+            if exe.lower().startswith(root + "\\") and Path(exe).name.lower() in (APP_EXE.lower(), UNINSTALLER.lower()):
+                pid = int(row.get("ProcessId") or 0)
+                if pid and pid != os.getpid():
+                    pids.append(pid)
+    except Exception:
+        pass
+    return pids
+
+
+def wait_for_target_release(target: Path, timeout: float = 20.0, log: Log | None = None) -> None:
+    """Wait until processes running from the install folder exit; force them after the timeout."""
+    deadline = time.monotonic() + timeout
+    warned = False
+    while True:
+        pids = _processes_under(target)
+        if not pids:
+            return
+        if not warned and log is not None:
+            log.write(f"waiting for processes using install folder: {pids}")
+            warned = True
+        if time.monotonic() >= deadline:
+            break
+        time.sleep(0.25)
+    try:
+        import psutil
+        for pid in pids:
+            try:
+                proc = psutil.Process(pid)
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except psutil.TimeoutExpired:
+                    proc.kill()
+            except Exception:
+                pass
+    except ImportError:
+        for pid in pids:
+            subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, creationflags=FLAGS_NO_WINDOW)
+    deadline = time.monotonic() + 5.0
+    while time.monotonic() < deadline and _processes_under(target):
+        time.sleep(0.2)
+    if log is not None:
+        log.write(f"remaining processes at end of wait: {_processes_under(target)}")
+
+
 def ps_quote(value: str | Path) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
@@ -527,13 +610,24 @@ def perform_install(
             shutil.copyfile(uninstaller_source, staging / UNINSTALLER)
         report(88, "finalizing")
         if target.exists():
+            wait_for_target_release(target, timeout=20.0, log=log)
             backup = target.parent / (target.name + f".old-{int(time.time())}")
             if backup.exists():
                 shutil.rmtree(backup, ignore_errors=True)
             try:
                 os.replace(target, backup)
             except PermissionError as exc:
-                raise InstallError("running", str(exc)) from exc
+                moved = False
+                for _attempt in range(60):
+                    time.sleep(0.25)
+                    try:
+                        os.replace(target, backup)
+                        moved = True
+                        break
+                    except PermissionError:
+                        continue
+                if not moved:
+                    raise InstallError("running", str(exc)) from exc
         try:
             os.replace(staging, target)
         except Exception:
